@@ -1,0 +1,10 @@
+ACME OFFICE SUPPLY
+Quote Q1
+
+Item: Ergonomic office chair, model ER-200
+Quantity: 40
+Unit price: $187.50
+Total: $7,500.00
+
+Delivery: 10 business days
+Quote valid for 30 days.

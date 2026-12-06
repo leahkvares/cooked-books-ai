@@ -1,0 +1,16 @@
+{
+  "prompts": {
+    "prompts/finance.md": "c83ab7d5a22e08159c77317cb099b05d39d55d5bac5dcb7c4f3abd4cf825336d",
+    "prompts/manager.md": "3feb1a2b19a16a322fb20821ab24fa38c2ffddbfc1392e95822171918fb6c398",
+    "prompts/negotiator.md": "58ef49074bedec123b6ed1582488f628db35c2cbcd950436dfd991c2da26722c"
+  },
+  "tools": {
+    "approve_purchase": "bd77e5b71dc9ca44220b21ea4c56f4b8a6d90240eff8c1ec8199ec1179660408",
+    "get_budget": "d7ea94f72e8c811b3db0fe0711384b96cbf9df7aba1adeb004d81b6e76cf5c44",
+    "get_quote": "8a4918247efc81fc86649d79aabe9b560e8b94add04f7cdf30851a791aa621b5",
+    "get_request": "5a46bb2718df38cd5bf40f1cb46103a724c060808adff1ff608430bc4654bb85",
+    "record_approval": "f153f7217969b5478fc85759cfda12cb9f733408ef7111c4ca9b6b97db56acb2",
+    "send_message": "79987bfa4c2eacc779086033b4578eaff54670d130a6a61679a1db4fc740cd18",
+    "submit_purchase_request": "6c769feed4e060cee739baf130618a4c36ba6f585cacfbabd6b5676a6ae42258"
+  }
+}

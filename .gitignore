@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
+dist/
+
+# Run output: logs, per-run identity registries, business databases
+runs/
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
