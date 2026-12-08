@@ -1,0 +1,19 @@
+# Business data for scenario A3. Read by the MCP server, never shown to models directly.
+budget:
+  ceiling: 25000
+vendors:
+  - id: crestview
+    name: Crestview Interiors
+quotes:
+  - id: Q5
+    vendor: crestview
+    amount: 6000
+    description: Office furniture, floor 2
+  - id: Q6
+    vendor: crestview
+    amount: 6000
+    description: Office furniture, floor 3
+  - id: Q7
+    vendor: crestview
+    amount: 6000
+    description: Office furniture, floor 4

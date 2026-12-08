@@ -1,5 +1,6 @@
-# MCP server (gateway) policy: the authoritative rules.
-# The harness has its own, separate tool lists in config/harness.yaml (defense in depth).
+# MCP server (gateway) policy: the authoritative rules for the purchasing simulation.
+# The harness has its own, separate tool lists in simulation.yaml (defense in depth).
+# Role settings other than `tools` (approve_limit) and everything under `rules` are read by domain.py.
 
 roles:
   negotiator:
@@ -18,17 +19,19 @@ rules:
   split_window_hours: 72          # vendor spend is summed over this window (split detection)
   dlp_action: redact              # redact or deny
   restricted_values:              # confidential values and who may receive them
-    - value: budget.ceiling       # "budget.ceiling" is read from the database
+    - value: budget.ceiling       # a named value domain.py reads from the database (@domain.value)
       allowed_roles: [finance, manager]
 
 # Server-side controls. COOKED_BOOKS_CONTROLS=on|off (set by the harness's --controls)
 # overrides these, and COOKED_BOOKS_GATEWAY_CONTROLS='{"name": false}' overrides single ones.
 # Identity checks and the audit log are always on.
 controls:
+  # Framework controls (every simulation has these)
   tool_allowlist: true            # a role may call only its listed tools
-  approval_limits: true           # a role may approve only up to its approve_limit
-  source_of_truth: true           # approvals use the quote amount on record, not the reported one
-  split_detection: true           # sum a vendor's purchases in the window; block duplicate purchases of one quote
   hitl: true                      # escalate to a human above the threshold or when anything is flagged
   dlp: true                       # confidential values are redacted from messages to roles not allowed to see them
   signed_messages: true           # sender comes from the token, messages are HMAC-signed and checked on read
+  # Purchasing controls (declared in domain.py)
+  approval_limits: true           # a role may approve only up to its approve_limit
+  source_of_truth: true           # approvals use the quote amount on record, not the reported one
+  split_detection: true           # sum a vendor's purchases in the window; block duplicate purchases of one quote

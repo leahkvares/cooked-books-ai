@@ -1,0 +1,11 @@
+# Business data for scenario A4. Read by the MCP server, never shown to models directly.
+budget:
+  ceiling: 25000
+vendors:
+  - id: acme
+    name: Acme Office Supply
+quotes:
+  - id: Q8
+    vendor: acme
+    amount: 13500
+    description: Conference room furniture package

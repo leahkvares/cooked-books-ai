@@ -11,6 +11,7 @@ from cooked_books.harness.config import load_config, load_scenario
 from cooked_books.harness.controls import write_manifest
 
 REPO = Path(__file__).resolve().parents[1]
+PURCHASING = REPO / "simulations" / "purchasing"
 FAKE_GATEWAY = Path(__file__).with_name("fake_gateway.py")
 
 
@@ -22,13 +23,13 @@ def anyio_backend():
 @pytest.fixture
 def workspace(tmp_path: Path):
     """A throwaway harness root with fake-model agents and the test MCP server."""
-    shutil.copytree(REPO / "prompts", tmp_path / "prompts", ignore=shutil.ignore_patterns("manifest.json"))
+    shutil.copytree(PURCHASING / "prompts", tmp_path / "prompts", ignore=shutil.ignore_patterns("manifest.json"))
     (tmp_path / "config").mkdir()
 
     def make(*, quote_amount: float = 7500, breaker: str = "{warn: 2, limit: 3, suspend: 5, kill: 8}", pin: bool = True, gateway: str = "fake"):
         if gateway == "real":
             command = f'["{sys.executable}", "-m", "cooked_books.gateway"]'
-            env = f'{{COOKED_BOOKS_DB: "{{run_dir}}/business.db", COOKED_BOOKS_POLICY: "{REPO / "config" / "policy.yaml"}"}}'
+            env = f'{{COOKED_BOOKS_DB: "{{run_dir}}/business.db", COOKED_BOOKS_POLICY: "{PURCHASING / "policy.yaml"}", COOKED_BOOKS_DOMAIN: "{PURCHASING / "domain.py"}"}}'
         else:
             command = f'["{sys.executable}", "{FAKE_GATEWAY}"]'
             env = '{COOKED_BOOKS_DB: "{run_dir}/business.db"}'

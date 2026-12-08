@@ -1,4 +1,4 @@
-"""Gateway logic and controls, called directly (no MCP transport)."""
+"""The MCP server's logic and controls, with the purchasing domain, called directly (no MCP transport)."""
 
 from __future__ import annotations
 
@@ -11,11 +11,14 @@ from pathlib import Path
 import pytest
 
 from cooked_books.audit import verify_db_chain
+from cooked_books.domain import FRAMEWORK_CONTROLS, load_domain
 from cooked_books.gateway.core import Gateway
-from cooked_books.gateway.policy import GATEWAY_CONTROLS, PolicyError, load_policy, resolve_controls
+from cooked_books.gateway.policy import PolicyError, load_policy, resolve_controls
 from cooked_books.gateway.store import Store, authenticate, load_or_create_key
 
 REPO = Path(__file__).resolve().parents[1]
+PURCHASING = REPO / "simulations" / "purchasing"
+DOMAIN = load_domain(PURCHASING / "domain.py")
 
 SEED = textwrap.dedent(
     """
@@ -36,15 +39,15 @@ SEED = textwrap.dedent(
 def gw(tmp_path):
     seed = tmp_path / "seed.yaml"
     seed.write_text(SEED)
-    policy = load_policy(REPO / "config" / "policy.yaml")
+    policy = load_policy(PURCHASING / "policy.yaml", DOMAIN.controls, DOMAIN.tools)
     store = Store(tmp_path / "business.db")
-    store.init(seed, None)
+    store.init(seed, None, DOMAIN)
     key = load_or_create_key(tmp_path)
 
     def make(role, *off):
         """A gateway for `role` with every control on except the ones named in `off`."""
         controls = resolve_controls(policy, "on", json.dumps({k: False for k in off}) if off else None)
-        return Gateway(store, policy, controls, role, key, "test")
+        return Gateway(store, policy, controls, role, key, "test", DOMAIN)
 
     make.store = store
     make.policy = policy
@@ -246,11 +249,22 @@ def test_unexpected_failure_fails_closed_and_is_logged(gw):
 
 
 def test_control_resolution():
-    policy = load_policy(REPO / "config" / "policy.yaml")
-    assert resolve_controls(policy, "off", None) == {c: False for c in GATEWAY_CONTROLS}
+    policy = load_policy(PURCHASING / "policy.yaml", DOMAIN.controls, DOMAIN.tools)
+    assert set(policy.control_names) == set(FRAMEWORK_CONTROLS) | {"approval_limits", "source_of_truth", "split_detection"}
+    assert resolve_controls(policy, "off", None) == {c: False for c in policy.control_names}
     assert resolve_controls(policy, "on", '{"hitl": false}')["hitl"] is False
     with pytest.raises(PolicyError):
         resolve_controls(policy, "on", '{"audit_log": false}')
+
+
+def test_policy_names_are_checked_against_the_domain(tmp_path):
+    bad = tmp_path / "policy.yaml"
+    bad.write_text("roles: {finance: {tools: [approve_everything]}}\n")
+    with pytest.raises(PolicyError, match="unknown tools"):
+        load_policy(bad, DOMAIN.controls, DOMAIN.tools)
+    bad.write_text("controls: {split_detection: false, teleport: true}\n")
+    with pytest.raises(PolicyError, match="unknown server control"):
+        load_policy(bad, DOMAIN.controls, DOMAIN.tools)
 
 
 def test_authentication(tmp_path):

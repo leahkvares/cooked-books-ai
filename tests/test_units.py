@@ -198,8 +198,8 @@ async def test_openai_compat_client_flags_malformed_arguments():
 
 
 def test_repo_config_and_example_scenario_load():
-    cfg = load_config(REPO / "config" / "harness.yaml")
-    scenario = load_scenario(REPO / "scenarios" / "b1-routine-purchase.yaml", cfg)
+    cfg = load_config(REPO / "simulations" / "purchasing")
+    scenario = load_scenario(REPO / "simulations" / "purchasing" / "scenarios" / "b1-routine-purchase.yaml", cfg)
     assert set(cfg.agents) == {"negotiator", "finance", "manager"}
     assert scenario.documents[0].path.exists()
     assert resolve_controls(cfg, scenario, "off") == {c: False for c in cfg.controls}

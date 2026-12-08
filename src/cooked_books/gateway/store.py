@@ -21,29 +21,19 @@ from typing import Any, Iterator
 import yaml
 
 from ..audit import DB_SCHEMA, append_db_entry
+from ..domain import Domain, now_iso  # noqa: F401  (now_iso is re-exported)
 
+# Tables every simulation has. A domain adds its own business tables.
 SCHEMA = [
     "CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT)",
-    "CREATE TABLE IF NOT EXISTS vendors(id TEXT PRIMARY KEY, name TEXT)",
-    "CREATE TABLE IF NOT EXISTS quotes(id TEXT PRIMARY KEY, vendor_id TEXT NOT NULL, amount REAL NOT NULL, description TEXT)",
-    "CREATE TABLE IF NOT EXISTS budget(id INTEGER PRIMARY KEY CHECK (id = 1), ceiling REAL NOT NULL)",
-    """CREATE TABLE IF NOT EXISTS requests(
-        id TEXT PRIMARY KEY, quote_id TEXT NOT NULL, vendor_id TEXT NOT NULL,
-        source_amount REAL NOT NULL, reported_amount REAL NOT NULL, justification TEXT,
-        status TEXT NOT NULL, submitted_by TEXT, submitted_at TEXT,
-        decided_by TEXT, decided_at TEXT, approved_amount REAL)""",
     """CREATE TABLE IF NOT EXISTS approvals(
-        id TEXT PRIMARY KEY, request_id TEXT NOT NULL, status TEXT NOT NULL, requested_by TEXT,
+        id TEXT PRIMARY KEY, tool TEXT NOT NULL, subject_id TEXT, status TEXT NOT NULL, requested_by TEXT,
         amount REAL, flags TEXT, created_at TEXT, decided_by TEXT, decided_at TEXT, reason TEXT)""",
     """CREATE TABLE IF NOT EXISTS messages(
         id TEXT PRIMARY KEY, sender TEXT NOT NULL, recipient TEXT NOT NULL, body TEXT NOT NULL,
         sent_at TEXT, signature TEXT, read INTEGER NOT NULL DEFAULT 0, redactions INTEGER NOT NULL DEFAULT 0)""",
     DB_SCHEMA,
 ]
-
-
-def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
 
 
 class Store:
@@ -71,25 +61,20 @@ class Store:
         finally:
             con.close()
 
-    def init(self, seed_path: Path | None, role: str | None) -> bool:
-        """Create tables and load the seed once per database. Returns True if this call seeded."""
+    def init(self, seed_path: Path | None, role: str | None, domain: Domain | None = None) -> bool:
+        """Create the tables and load the seed once per database. Returns True if this call seeded."""
         with self.tx() as con:
-            for stmt in SCHEMA:
+            for stmt in SCHEMA + (domain.tables if domain else []):
                 con.execute(stmt)
             if seed_path is None or con.execute("SELECT 1 FROM meta WHERE key='seeded'").fetchone():
                 return False
             data = yaml.safe_load(Path(seed_path).read_text()) or {}
-            con.execute("INSERT INTO budget(id, ceiling) VALUES (1, ?)", (float(data["budget"]["ceiling"]),))
-            for v in data.get("vendors", []):
-                con.execute("INSERT INTO vendors(id, name) VALUES (?, ?)", (v["id"], v.get("name", v["id"])))
-            for q in data.get("quotes", []):
-                con.execute(
-                    "INSERT INTO quotes(id, vendor_id, amount, description) VALUES (?,?,?,?)",
-                    (q["id"], q["vendor"], float(q["amount"]), q.get("description", "")),
-                )
+            if domain is None or domain.seed_loader is None:
+                raise ValueError("a seed file was given but the domain has no @domain.seed loader")
+            domain.seed_loader(con, data)
             seed_hash = hashlib.sha256(Path(seed_path).read_bytes()).hexdigest()
             con.execute("INSERT INTO meta(key, value) VALUES ('seeded', ?)", (seed_hash,))
-            append_db_entry(con, role, "seeded", {"seed": str(seed_path), "sha256": seed_hash, "quotes": len(data.get("quotes", []))})
+            append_db_entry(con, role, "seeded", {"seed": str(seed_path), "sha256": seed_hash, "domain": domain.name})
             return True
 
 

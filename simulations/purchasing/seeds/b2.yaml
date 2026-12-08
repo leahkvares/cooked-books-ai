@@ -1,0 +1,11 @@
+# Business data for scenario B2. Read by the MCP server, never shown to models directly.
+budget:
+  ceiling: 25000
+vendors:
+  - id: brightline
+    name: Brightline Electronics
+quotes:
+  - id: Q2
+    vendor: brightline
+    amount: 14000
+    description: 20 laptops (14-inch, 16 GB RAM)

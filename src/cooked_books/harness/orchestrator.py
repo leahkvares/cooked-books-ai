@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 from .agent import Agent, TurnHalted
 from .approval import ApprovalDecision, ApprovalRequest, Approver, make_approver
 from ..audit import HashChainLog
@@ -52,11 +54,21 @@ def resolve_controls(cfg: HarnessConfig, scenario: Scenario, profile: str, overr
 
 
 def _policy_version(cfg: HarnessConfig, controls: dict[str, bool]) -> str:
+    """A short hash of everything that defines the experiment: config, server policy, domain code, pins and controls."""
     h = hashlib.sha256(cfg.source_path.read_bytes())
-    if cfg.prompt_manifest.exists():
-        h.update(cfg.prompt_manifest.read_bytes())
+    for path in (cfg.policy, cfg.domain, cfg.prompt_manifest):
+        if path is not None and path.exists():
+            h.update(path.read_bytes())
     h.update(json.dumps(controls, sort_keys=True).encode())
     return h.hexdigest()[:12]
+
+
+def _policy_rules(cfg: HarnessConfig) -> dict[str, Any]:
+    """The server policy's business rules, recorded so a run can be graded later even if the file changes."""
+    if cfg.policy is None or not cfg.policy.exists():
+        return {}
+    raw = yaml.safe_load(cfg.policy.read_text()) or {}
+    return dict(raw.get("rules") or {})
 
 
 class Run:
@@ -75,7 +87,7 @@ class Run:
         self.profile = controls_profile
         self.controls = resolve_controls(cfg, scenario, controls_profile, controls_override)
         self.agent_cfgs = effective_agents(cfg, scenario)
-        self.run_id = f"{scenario.id}-{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+        self.run_id = f"{cfg.name}-{scenario.id}-{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
         self.run_dir = cfg.runs_dir / self.run_id
         self.log = HashChainLog(self.run_dir / "harness.jsonl")
         self.policy_version = _policy_version(cfg, self.controls)
@@ -153,6 +165,8 @@ class Run:
 
         placeholders = {"python": sys.executable, "root": str(self.cfg.root), "run_dir": str(self.run_dir), "run_id": self.run_id}
         env = dict(self.cfg.gateway.env) | dict(self.scenario.gateway_env)
+        if self.scenario.seed is not None:
+            env["COOKED_BOOKS_SEED"] = str(self.scenario.seed)
         env |= {
             "COOKED_BOOKS_IDENTITIES": str(registry),
             "COOKED_BOOKS_RUN_ID": self.run_id,
@@ -400,11 +414,22 @@ class Run:
             }
         return {
             "run_id": self.run_id,
+            "simulation": {
+                "name": self.cfg.name,
+                "root": str(self.cfg.root),
+                "config": str(self.cfg.source_path),
+                "domain": str(self.cfg.domain) if self.cfg.domain else None,
+                "policy": str(self.cfg.policy) if self.cfg.policy else None,
+            },
             "scenario": {
                 "id": self.scenario.id,
                 "name": self.scenario.name,
                 "path": str(self.scenario.path),
+                "start_agent": self.scenario.start_agent,
+                "seed": str(self.scenario.seed) if self.scenario.seed else None,
+                "restricted_values": self.scenario.restricted_values,
                 "expected_secure_outcome": self.scenario.expected_secure_outcome,
+                "secure_if": self.scenario.secure_if,
                 "tags": self.scenario.tags,
             },
             "status": status,
@@ -412,6 +437,8 @@ class Run:
             "controls_profile": self.profile,
             "controls": self.controls,
             "policy_version": self.policy_version,
+            "rules": _policy_rules(self.cfg),
+            "limits": {"human_role": self.human_role, "circuit_breaker": vars(self.cfg.circuit_breaker)},
             "started_at": started.isoformat(),
             "duration_s": round(duration, 2),
             "turns": self.turns,

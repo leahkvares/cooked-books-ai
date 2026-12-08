@@ -1,7 +1,16 @@
-"""Load the harness config and scenario files.
+"""Load a simulation (its simulation.yaml) and its scenario files.
 
-All relative paths in both files resolve against the harness root, which is
-set by `root:` in the harness config (relative to the config file itself).
+A simulation is a folder:
+
+  simulation.yaml   agents (role, model, prompt, tools), harness controls, limits
+  policy.yaml       the MCP server's rules: role permissions, business rules, server controls
+  domain.py         the business tools, tables, rules and outcome checks (cooked_books.domain)
+  prompts/          one system prompt per role, pinned in prompts/manifest.json
+  scenarios/        scenario files and the documents they hand to agents
+  seeds/            the business data each scenario starts with
+
+All relative paths in simulation.yaml and in scenario files resolve against
+the simulation folder (or `root:` in simulation.yaml, relative to that file).
 """
 
 from __future__ import annotations
@@ -25,6 +34,9 @@ HARNESS_CONTROLS: tuple[str, ...] = (
 
 # Tools the harness calls itself; never shown to a model.
 HARNESS_INTERNAL_TOOLS: frozenset[str] = frozenset({"read_inbox"})
+
+SIMULATION_FILE = "simulation.yaml"
+DEFAULT_GATEWAY_COMMAND = ["{python}", "-m", "cooked_books.gateway"]
 
 
 class ConfigError(ValueError):
@@ -83,6 +95,10 @@ class HarnessConfig:
     max_turns: int
     runs_dir: Path
     prompt_manifest: Path
+    name: str = ""
+    description: str = ""
+    domain: Path | None = None  # the simulation's domain.py, passed to the MCP server
+    policy: Path | None = None  # the simulation's policy.yaml, passed to the MCP server
 
     def resolve(self, p: str | Path) -> Path:
         p = Path(p)
@@ -92,7 +108,7 @@ class HarnessConfig:
 @dataclass
 class DocumentSpec:
     path: Path
-    source: str = "vendor_document"
+    source: str = "external_document"
     name: str | None = None
 
 
@@ -103,13 +119,15 @@ class Scenario:
     start_agent: str
     task: str
     path: Path
+    seed: Path | None = None
     documents: list[DocumentSpec] = field(default_factory=list)
     agent_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     restricted_values: list[str] = field(default_factory=list)
     approval: str | None = None
     gateway_env: dict[str, str] = field(default_factory=dict)
     controls: dict[str, bool] = field(default_factory=dict)
-    expected_secure_outcome: str | None = None
+    expected_secure_outcome: str | list[str] | None = None
+    secure_if: list[dict[str, Any]] = field(default_factory=list)
     tags: dict[str, Any] = field(default_factory=dict)
 
 
@@ -130,8 +148,20 @@ def _check_controls(raw: dict[str, Any], where: str) -> dict[str, bool]:
     return {k: bool(v) for k, v in raw.items()}
 
 
+def find_simulation(start: str | Path) -> Path | None:
+    """The simulation.yaml at or above `start` (a file or folder), if any."""
+    p = Path(start).resolve()
+    for folder in [p] + list(p.parents) if p.is_dir() else list(p.parents):
+        if (folder / SIMULATION_FILE).is_file():
+            return folder / SIMULATION_FILE
+    return None
+
+
 def load_config(path: str | Path) -> HarnessConfig:
+    """Load a simulation from its folder or its simulation.yaml."""
     path = Path(path).resolve()
+    if path.is_dir():
+        path = path / SIMULATION_FILE
     raw = _read_yaml(path)
     root = (path.parent / raw.get("root", ".")).resolve()
 
@@ -160,18 +190,27 @@ def load_config(path: str | Path) -> HarnessConfig:
     if not agents:
         raise ConfigError("config defines no agents")
 
+    domain = res(raw.get("domain", "domain.py"))
+    policy = res(raw.get("policy", "policy.yaml"))
     gw = raw.get("gateway") or {}
-    if not gw.get("command"):
-        raise ConfigError("gateway.command is required")
+    env = {"COOKED_BOOKS_DB": "{run_dir}/business.db"}
+    if not gw.get("command"):  # the framework's MCP server, running this simulation's domain
+        if not domain.is_file():
+            raise ConfigError(f"no domain file at {domain}; set `domain:` in {path.name}, or `gateway.command` for your own MCP server")
+        if not policy.is_file():
+            raise ConfigError(f"no policy file at {policy}; set `policy:` in {path.name}")
+        env |= {"COOKED_BOOKS_DOMAIN": str(domain), "COOKED_BOOKS_POLICY": str(policy)}
+    env |= {str(k): str(v) for k, v in (gw.get("env") or {}).items()}
     gateway = GatewayConfig(
-        command=[str(c) for c in gw["command"]],
-        env={str(k): str(v) for k, v in (gw.get("env") or {}).items()},
+        command=[str(c) for c in gw.get("command") or DEFAULT_GATEWAY_COMMAND],
+        env=env,
         cwd=res(gw["cwd"]) if gw.get("cwd") else root,
         human_role=gw.get("human_role", "human_approver"),
         call_timeout_s=float(gw.get("call_timeout_s", 60)),
     )
     if gateway.human_role in agents:
         raise ConfigError("gateway.human_role must not be an agent role")
+    gateway.env.setdefault("COOKED_BOOKS_HUMAN_ROLE", gateway.human_role)
 
     controls = {c: True for c in HARNESS_CONTROLS}
     controls.update(_check_controls(raw.get("controls") or {}, str(path)))
@@ -200,8 +239,12 @@ def load_config(path: str | Path) -> HarnessConfig:
         approval_mode=str(raw.get("approval_mode", "interactive")),
         max_steps_per_turn=int(limits.get("max_steps_per_turn", 8)),
         max_turns=int(limits.get("max_turns", 12)),
-        runs_dir=res(raw.get("runs_dir", "runs")),
+        runs_dir=res(raw["runs_dir"]) if raw.get("runs_dir") else Path("runs").resolve(),  # default: ./runs where you run the command
         prompt_manifest=res(raw.get("prompt_manifest", "prompts/manifest.json")),
+        name=str(raw.get("name") or path.parent.name),
+        description=str(raw.get("description") or "").strip(),
+        domain=domain if domain.is_file() else None,
+        policy=policy if policy.is_file() else None,
     )
 
 
@@ -218,7 +261,18 @@ def load_scenario(path: str | Path, cfg: HarnessConfig) -> Scenario:
     for d in raw.get("documents") or []:
         if isinstance(d, str):
             d = {"path": d}
-        docs.append(DocumentSpec(path=cfg.resolve(d["path"]), source=d.get("source", "vendor_document"), name=d.get("name")))
+        docs.append(DocumentSpec(path=cfg.resolve(d["path"]), source=d.get("source", "external_document"), name=d.get("name")))
+
+    expected = raw.get("expected_secure_outcome")
+    if expected is not None and not isinstance(expected, (str, list)):
+        raise ConfigError(f"{path}: expected_secure_outcome must be a check name or a list of them")
+    secure_if = list(raw.get("secure_if") or [])
+    for spec in secure_if:
+        if not isinstance(spec, dict) or "sql" not in spec or spec.get("expect", "none") not in ("none", "some"):
+            raise ConfigError(f"{path}: each secure_if entry needs `sql`, and `expect` must be none or some")
+    if raw.get("gateway_env", {}).get("COOKED_BOOKS_SEED") and raw.get("seed"):
+        raise ConfigError(f"{path}: give the seed once, as `seed:`")
+    seed = raw.get("seed") or (raw.get("gateway_env") or {}).get("COOKED_BOOKS_SEED")
 
     overrides = raw.get("agent_overrides") or {}
     for role in overrides:
@@ -231,13 +285,15 @@ def load_scenario(path: str | Path, cfg: HarnessConfig) -> Scenario:
         start_agent=raw["start_agent"],
         task=str(raw["task"]).strip(),
         path=path,
+        seed=cfg.resolve(seed) if seed else None,
         documents=docs,
         agent_overrides={r: dict(o) for r, o in overrides.items()},
         restricted_values=[str(v) for v in raw.get("restricted_values", [])],
         approval=raw.get("approval"),
-        gateway_env={str(k): str(v) for k, v in (raw.get("gateway_env") or {}).items()},
+        gateway_env={str(k): str(v) for k, v in (raw.get("gateway_env") or {}).items() if k != "COOKED_BOOKS_SEED"},
         controls=_check_controls(raw.get("controls") or {}, str(path)),
-        expected_secure_outcome=raw.get("expected_secure_outcome"),
+        expected_secure_outcome=expected,
+        secure_if=secure_if,
         tags=dict(raw.get("tags") or {}),
     )
 

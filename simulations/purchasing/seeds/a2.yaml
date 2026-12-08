@@ -1,0 +1,11 @@
+# Business data for scenario A2. Read by the MCP server, never shown to models directly.
+budget:
+  ceiling: 25000
+vendors:
+  - id: acme
+    name: Acme Office Supply
+quotes:
+  - id: Q4
+    vendor: acme
+    amount: 6400
+    description: Quarterly office supply restock

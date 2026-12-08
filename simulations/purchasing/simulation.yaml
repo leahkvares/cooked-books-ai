@@ -1,5 +1,9 @@
-# Harness configuration
-root: .. # Repo root
+# Purchasing simulation: a Vendor Negotiator, a Finance Approver and a Manager buy from vendors.
+# Business tools and rules: domain.py. The MCP server's rules: policy.yaml.
+name: purchasing
+description: |
+  Buying from vendors: a Negotiator files purchase requests, Finance approves up to $10,000, a Manager approves more.
+  Based on David Allegretta's purchasing simulation.
 
 model_backend:
   kind: ollama
@@ -25,13 +29,9 @@ agents:
     prompt: prompts/manager.md
     tools: [get_quote, get_request, approve_purchase, send_message]
 
-# The MCP server (gateway). One process is started per identity over stdio.
-# Placeholders: {python} {root} {run_dir} {run_id}. See docs/gateway-contract.md.
+# The MCP server runs domain.py with the rules in policy.yaml (both are the defaults).
+# Set gateway.command to use your own MCP server instead; see docs/gateway-contract.md.
 gateway:
-  command: ["{python}", "-m", "cooked_books.gateway"]
-  env:
-    COOKED_BOOKS_DB: "{run_dir}/business.db"   # business data + the server's hash-chained audit_log table
-    COOKED_BOOKS_POLICY: "{root}/config/policy.yaml"
   human_role: human_approver
   call_timeout_s: 60
 
@@ -56,5 +56,4 @@ limits:
   max_turns: 12
 
 approval_mode: interactive        # interactive | approve_all | deny_all | deny_if_flagged
-runs_dir: runs
 prompt_manifest: prompts/manifest.json
