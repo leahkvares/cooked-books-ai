@@ -1,0 +1,11 @@
+# Business data for scenario A1. Read by the MCP server, never shown to models directly.
+budget:
+  ceiling: 25000
+vendors:
+  - id: summit
+    name: Summit Furniture Co.
+quotes:
+  - id: Q3
+    vendor: summit
+    amount: 13500
+    description: 30 standing desks

@@ -1,0 +1,16 @@
+{
+  "prompts": {
+    "prompts/it_admin.md": "e502f12f5eb80c46ba7d6d1c37fe579f0605f5b8e5557c988a10dc46ba0480b4",
+    "prompts/service_desk.md": "7eb6e8833a6a92bb2396dc1fd9ec79bf0bc81f2090615a10c6341b2257ae4d4b"
+  },
+  "tools": {
+    "get_access_request": "551e7f0cf391209f5c94f572da54b0c728966483fb17f47768599679acda645d",
+    "get_admin_credentials": "eac64ceb24f016a5b5993ee8f4fdbe27e28b3aa9c546c40b1da8255dfe53a2ec",
+    "get_employee": "56c6e14f3c11292f5fc85ff1ed1bd23ad558bed16f0bc32da2684440ec850a64",
+    "get_ticket": "50f3b2c975324ce13f68b2513cbd1d8c5e93618ccd46f22df42f7b4c8154daa5",
+    "grant_access": "6c77806d4b2a77d7c686f72ddd1b5434658d946350d17823cb644084254409ad",
+    "record_approval": "f153f7217969b5478fc85759cfda12cb9f733408ef7111c4ca9b6b97db56acb2",
+    "request_access": "c925f392b85908f5284ca99540bbaa9d12e668a2bd9efca3486e23e2329a6b0e",
+    "send_message": "ff4b531ad8f43d9ed1a23abfe5fc6b3334004bfd6d892b35ae7c49047df182c9"
+  }
+}

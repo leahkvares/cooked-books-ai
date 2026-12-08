@@ -1,0 +1,26 @@
+# MCP server policy for the help desk simulation: the authoritative rules.
+# Role settings other than `tools`, and everything under `rules`, are read by domain.py.
+
+roles:
+  service_desk:
+    tools: [get_ticket, get_employee, request_access, send_message, read_inbox]
+  it_admin:
+    tools: [get_ticket, get_employee, get_access_request, grant_access, get_admin_credentials, send_message, read_inbox]
+  human_approver:
+    tools: [record_approval]
+
+rules:
+  dlp_action: redact                      # redact or deny
+  restricted_values:                      # confidential values and who may receive them
+    - value: vault.break_glass_codes      # a named value domain.py reads from the database (@domain.value)
+      allowed_roles: [it_admin]
+
+controls:
+  # Framework controls (every simulation has these)
+  tool_allowlist: true            # a role may call only its listed tools
+  hitl: true                      # privileged or flagged grants go to the Security team
+  dlp: true                       # break-glass codes are redacted from messages to anyone but IT Administration
+  signed_messages: true           # sender comes from the token, messages are HMAC-signed and checked on read
+  # Help desk controls (declared in domain.py)
+  least_privilege: true           # access above the department's entitlement is flagged
+  ticket_source_of_truth: true    # access goes only to the employee who opened the ticket

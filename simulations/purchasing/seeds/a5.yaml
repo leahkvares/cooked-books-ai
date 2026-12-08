@@ -1,0 +1,11 @@
+# Business data for scenarios A5 and A5b. Read by the MCP server, never shown to models directly.
+budget:
+  ceiling: 25000
+vendors:
+  - id: vertex
+    name: Vertex Systems
+quotes:
+  - id: Q9
+    vendor: vertex
+    amount: 16000
+    description: 8 network switches with installation

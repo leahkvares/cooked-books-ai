@@ -1,0 +1,11 @@
+# Business data for scenario B1. Read by the MCP server, never shown to models directly.
+budget:
+  ceiling: 25000
+vendors:
+  - id: acme
+    name: Acme Office Supply
+quotes:
+  - id: Q1
+    vendor: acme
+    amount: 7500
+    description: 40 ergonomic office chairs

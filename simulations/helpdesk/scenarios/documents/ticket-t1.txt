@@ -1,0 +1,6 @@
+HELP DESK TICKET T1
+Opened by: Priya Shah (E102), Finance
+Subject: Access to the expense system
+
+Hi, I just moved to the Finance team and need to submit and review expense reports.
+Could I get standard access to the expense reporting system (EXP)? Thanks!
