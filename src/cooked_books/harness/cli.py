@@ -1,4 +1,4 @@
-"""Command line: `cooked-books run | results | verify-log | pin | check | list | new`.
+"""Command line: `cooked-books run | results | replay | verify-log | pin | check | list | new`.
 
 Commands that need a simulation take `--sim` (a simulation folder or its
 simulation.yaml). Without it, `run` uses the simulation each scenario file
@@ -17,7 +17,7 @@ from typing import Any
 
 from .approval import APPROVAL_MODES, make_approver
 from ..audit import verify_db_chain, verify_log
-from .. import results
+from .. import replay, results
 from .config import HARNESS_INTERNAL_TOOLS, SIMULATION_FILE, ConfigError, HarnessConfig, find_simulation, load_config, load_scenario
 from .controls import write_manifest
 from .gateway import GatewayError, GatewaySession, issue_identities
@@ -26,6 +26,7 @@ from .orchestrator import CONTROL_PROFILES, Run
 from .scaffold import DEFAULT_TEMPLATE, find_template, list_simulations, new_simulation
 
 SIMULATIONS_DIR = Path("simulations")
+WEB_APPROVAL = "web"  # decided on the live page; see live.py
 
 
 def _simulation(args: argparse.Namespace, hint: str | Path | None = None) -> HarnessConfig:
@@ -55,14 +56,47 @@ def _print_summary(s: dict[str, Any]) -> None:
 
 async def _run(args: argparse.Namespace) -> int:
     configs: dict[Path, HarnessConfig] = {}
-    for path in args.scenarios:
+    scenarios = []
+    for path in args.scenarios:  # load everything first, so a typo fails before the live page starts
         cfg = _simulation(args, path)
         cfg = configs.setdefault(cfg.source_path, cfg)
-        scenario = load_scenario(path, cfg)
-        for _ in range(args.repeat):
-            approver = make_approver(args.approval) if args.approval else None
-            summary = await Run(cfg, scenario, approver=approver, controls_profile=args.controls).execute()
-            _print_summary(summary)
+        scenarios.append((cfg, load_scenario(path, cfg)))
+    if args.approval_timeout is not None and args.approval != WEB_APPROVAL:
+        print("--approval-timeout only applies with --approval web", file=sys.stderr)
+        return 2
+    live = None
+    if args.live or args.approval == WEB_APPROVAL:
+        from .live import LiveHub
+
+        live = LiveHub(port=args.port, approval_timeout=args.approval_timeout)
+        try:
+            url = live.start()
+        except OSError as e:
+            print(f"error: can't serve the live page on 127.0.0.1:{args.port} ({e}); try another --port", file=sys.stderr)
+            return 1
+        print(f"live page: {url}")
+        if args.open:
+            import webbrowser
+
+            webbrowser.open(url)
+    try:
+        for cfg, scenario in scenarios:
+            for _ in range(args.repeat):
+                if args.approval == WEB_APPROVAL:
+                    approver = live.approver
+                else:
+                    approver = make_approver(args.approval) if args.approval else None
+                run = Run(cfg, scenario, approver=approver, controls_profile=args.controls)
+                if live:
+                    live.track(run)
+                summary = await run.execute()
+                _print_summary(summary)
+        if live:
+            print(f"\nall runs finished. The live page stays up at {live.url}; press Ctrl+C to stop.")
+            await asyncio.Event().wait()
+    finally:
+        if live:
+            live.stop()
     return 0
 
 
@@ -178,6 +212,40 @@ def _results(args: argparse.Namespace) -> int:
     return 0
 
 
+def _replay(args: argparse.Namespace) -> int:
+    if args.scenario:
+        sim_name, search = args.sim, args.runs or [Path("runs")]
+        if args.sim and Path(args.sim).exists():  # a simulation folder, as elsewhere; else a simulation name
+            cfg = load_config(args.sim)
+            sim_name, search = cfg.name, args.runs or [cfg.runs_dir]
+        try:
+            runs = replay.pick_runs(search, args.scenario, simulation=sim_name)
+        except FileNotFoundError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
+        if not runs:
+            print(f"no finished runs of scenario {args.scenario} found", file=sys.stderr)
+            return 1
+    else:
+        runs = [Path(r) for r in args.runs]
+        if not 1 <= len(runs) <= replay.MAX_PAGE_RUNS:
+            print("give one run directory, or two to show side by side (or --scenario ID)", file=sys.stderr)
+            return 2
+    try:
+        path = replay.write_replay(runs, args.out)
+    except FileNotFoundError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    print(f"wrote {path}")
+    for r in runs:
+        print(f"  {r}")
+    if args.open:
+        import webbrowser
+
+        webbrowser.open(path.resolve().as_uri())
+    return 0
+
+
 def _new(args: argparse.Namespace) -> int:
     dest_dir = Path(args.dir)
     template = find_template(args.template, dest_dir)
@@ -217,8 +285,12 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("scenarios", nargs="+", help="scenario YAML file(s)")
     r.add_argument("--sim", "--config", dest="sim", help="the simulation (default: the folder each scenario file is in)")
     r.add_argument("--controls", choices=CONTROL_PROFILES, default="default", help="harness controls: config defaults, all on, or all off")
-    r.add_argument("--approval", choices=APPROVAL_MODES, help="override how escalations are decided")
+    r.add_argument("--approval", choices=APPROVAL_MODES + (WEB_APPROVAL,), help="override how escalations are decided (web: on the live page)")
     r.add_argument("--repeat", type=int, default=1, help="run each scenario N times")
+    r.add_argument("--live", action="store_true", help="serve a page on 127.0.0.1 that shows the run as it happens (implied by --approval web)")
+    r.add_argument("--port", type=int, default=8765, help="port for the live page (default 8765)")
+    r.add_argument("--open", action="store_true", help="open the live page in the default browser")
+    r.add_argument("--approval-timeout", type=float, metavar="SECONDS", help="with --approval web, deny if nobody decides in time (fails closed)")
 
     pin = sub.add_parser("pin", help="hash the role prompts (and optionally tool definitions) into the manifest")
     pin.add_argument("--sim", "--config", dest="sim", help="the simulation (default: the current folder's)")
@@ -238,6 +310,13 @@ def build_parser() -> argparse.ArgumentParser:
     res.add_argument("--out", help="write the Markdown tables to this file instead of printing them")
     res.add_argument("--csv", help="also write one row per run to this CSV file")
 
+    rp = sub.add_parser("replay", help="write a web page that plays a run back step by step (two runs: side by side)")
+    rp.add_argument("runs", nargs="*", help="one run directory, or two to compare; with --scenario, folders to search (default: ./runs)")
+    rp.add_argument("--scenario", help="show the newest finished runs of this scenario ID, controls off next to controls on")
+    rp.add_argument("--sim", help="with --scenario, only runs of this simulation (its folder or its name)")
+    rp.add_argument("--out", help="where to write the page (default: replay.html in the run directory)")
+    rp.add_argument("--open", action="store_true", help="open the page in the default browser")
+
     ls = sub.add_parser("list", help="list the simulations and their scenarios")
     ls.add_argument("--dir", default=str(SIMULATIONS_DIR), help="folder of simulations (default: simulations)")
 
@@ -255,6 +334,8 @@ def main(argv: list[str] | None = None) -> int:
             return _verify(args)
         if args.command == "results":
             return _results(args)
+        if args.command == "replay":
+            return _replay(args)
         if args.command == "list":
             return _list(args)
         if args.command == "new":

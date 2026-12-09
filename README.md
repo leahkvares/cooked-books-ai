@@ -18,6 +18,8 @@ To make your own, see [docs/building-a-simulation.md](docs/building-a-simulation
 | Harness (`cooked_books.harness`): agent loops, hook layer, harness controls | Working, tested |
 | MCP server (`cooked_books.gateway`): identity, tool allowlist, messages, human approvals, audit log; runs a simulation's `domain.py` | Working, tested. Details in [docs/gateway-contract.md](docs/gateway-contract.md). |
 | Simulation API (`cooked_books.domain`) and grading (`cooked_books.results`) | Working, tested |
+| Replay page (`cooked_books.replay`): plays a run back step by step, or two side by side | Working, tested on scripted runs |
+| Live mode (`cooked_books.harness.live`): the replay page updating as a run happens, with approvals decided on it | Working, tested on scripted runs |
 | Scenarios | All written and tested with a scripted model; not yet run on a real model |
 
 ## Components
@@ -33,7 +35,7 @@ A given scenario file feeds into the custom harness, which manages the agent loo
                    MCP server (one process per identity) ──► SQLite business data
                         │ pending approval
                         ▼
-                   Human approver (terminal, or a scripted stand-in for batch runs)
+                   Human approver (terminal, the live page, or a scripted stand-in for batch runs)
 ```
 
 The diagram shows the purchasing roles; each simulation brings its own. Inside the MCP server, the framework handles identity, the tool allowlist, signed messages, approvals and the audit log, and the simulation's `domain.py` supplies the business tables, tools and rules.
@@ -86,14 +88,17 @@ cooked-books check --sim simulations/purchasing
 | `cooked-books list` | List the simulations in `simulations/` and their scenarios |
 | `cooked-books new NAME [--from SIM]` | Start a new simulation by copying one (default: `helpdesk`), renamed and with its prompts pinned |
 | `cooked-books run SCENARIO... [--controls default\|on\|off] [--approval MODE] [--repeat N]` | Run scenarios. `--controls off` turns every control off, in the harness and the MCP server, for the "before" runs. |
+| `cooked-books run SCENARIO... --live [--port N] [--open]` | The same, with a page on 127.0.0.1 that shows each run as it happens. `--approval web` adds deciding approvals on that page. |
 | `cooked-books pin --sim SIM [--with-tools]` | Write the simulation's `prompts/manifest.json` with the hashes of the role prompts, and with `--with-tools`, the MCP server's tool definitions too |
 | `cooked-books check --sim SIM` | Check Ollama, the simulation's models, and its manifest |
 | `cooked-books verify-log runs/<run-id>` | Confirm neither the harness log nor the MCP server's audit log has been edited |
 | `cooked-books results [RUN_DIR...] [--since TIME] [--scenario ID] [--out FILE] [--csv FILE]` | Grade finished runs against their expected secure outcome and print the before/after tables. Reads `runs/` by default. |
+| `cooked-books replay RUN_DIR [RUN_DIR] [--out FILE] [--open]` | Write a web page that plays a run back step by step. Two runs are shown side by side. |
+| `cooked-books replay --scenario ID [FOLDER...] [--open]` | Show the newest finished runs of a scenario, controls off next to controls on. Searches `runs/` by default. |
 
 `--sim` takes a simulation folder. Without it, `pin` and `check` use the simulation you're in, and `run` finds it from the scenario's folder.
 
-Approval modes: `interactive` (asks at the terminal), `approve_all`, `deny_all`, `deny_if_flagged` (approves unless the evidence carries flags, standing in for a careful human).
+Approval modes: `interactive` (asks at the terminal), `web` (asks on the live page), `approve_all`, `deny_all`, `deny_if_flagged` (approves unless the evidence carries flags, standing in for a careful human).
 
 
 Use the `--controls` flag to run a scenario with every control on or off. For example:
@@ -115,6 +120,41 @@ After running, grade the runs and build before/after tables to look at the resul
 ```bash
 cooked-books results --out results.md --csv results.csv
 ```
+
+
+To watch a scenario play out, with controls off on the left and on on the right:
+
+```bash
+cooked-books replay --scenario A1 --open
+```
+
+The page shows each step: the task and documents an agent was given, its private reasoning and replies, every tool call and its result, each control that stepped in and why, what went to the human approver with the evidence they saw, and the circuit breaker's tiers. Steps where a confidential value reaches an agent that isn't cleared to see it are flagged. It ends with the graded outcome, a check of both hash-chained logs, and the business data as the run left it.
+
+Press <kbd>Space</kbd> to play, <kbd>N</kbd> to jump to the next key moment (a control stepping in, a human decision, a sensitive action or a leak), <kbd>A</kbd> to show every step at once, and <kbd>+</kbd> to enlarge the text for a projector. <kbd>?</kbd> lists the rest. The address bar keeps the step, so a link opens at the same moment.
+
+The page is one self-contained file with no server or network, so it can be sent to someone or opened offline. It holds the run's full log, including confidential values the agents saw, so share it like the run folder itself.
+
+
+### Live mode
+
+To watch a run as it happens, and be the human approver in the browser:
+
+```bash
+cooked-books run simulations/purchasing/scenarios/a1-underreported-amount.yaml --controls on --approval web --open
+```
+
+The harness prints a link to a page on `127.0.0.1` and opens it. Steps appear as the agents take them. When a call needs a human, a panel shows what the agent wants, why it was flagged and the evidence from the system of record. As at the terminal, the agent's own explanation is not shown. Approve or deny it there, with an optional reason that goes in the audit log, and the run carries on. Add `--approval-timeout 120` to deny anything nobody decides within two minutes, so an unattended run fails closed.
+
+`--live` on its own shows the page and leaves approvals to the scenario's approver, which may be the terminal or a scripted one. With several scenarios or `--repeat`, the page follows the newest run, and a menu at the top switches to earlier ones. The page stays up after the last run until you press <kbd>Ctrl</kbd>+<kbd>C</kbd>. Stopping it denies anything still waiting.
+
+The page is only for the person running the harness:
+
+- it listens on 127.0.0.1 only;
+- every request needs the random key in the printed link, sent in a header that other web pages can't add;
+- requests addressed to any other host name are refused, which stops DNS rebinding;
+- other sites can't embed it in a frame, so a decision can't be clickjacked.
+
+Don't forward the port or share the link: anyone with both can approve purchases in the run.
 
 
 Run the tests (no Ollama needed):
@@ -205,7 +245,8 @@ docs/building-a-simulation.md   how to write your own simulation
 docs/gateway-contract.md     the MCP server: identity, framework tools, results, controls, audit log
 src/cooked_books/domain.py   the API a simulation's domain.py uses (tools, approvals, values, checks)
 src/cooked_books/results.py  grading and the before/after tables, with the built-in checks
-src/cooked_books/harness/    agent.py, orchestrator.py, hooks.py, controls.py, gateway.py (client), model.py, approval.py, config.py, scaffold.py, cli.py
+src/cooked_books/replay.py   the replay page: turns a run's log into steps; replay.html is the page template
+src/cooked_books/harness/    agent.py, orchestrator.py, hooks.py, controls.py, gateway.py (client), model.py, approval.py, live.py (live page, web approver), config.py, scaffold.py, cli.py
 src/cooked_books/gateway/    core.py (enforcement), server.py (MCP), store.py (SQLite, identity, signing), policy.py
 src/cooked_books/            audit.py (hash chains) and redaction.py, shared by both
 tests/                       framework tests, checks every simulation must pass, each simulation's scenarios, and a minimal stand-in server

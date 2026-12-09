@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cooked Books replay</title>
+<style>
+:root {
+  --scale: 1;
+  --bg: #f5f5f2; --panel: #ffffff; --panel-2: #efefea; --text: #1d1d1b; --muted: #6d6d67; --border: #e0e0d9;
+  --stop: #c42b2b; --stop-bg: #fcebea; --human: #a86400; --human-bg: #fff3df; --action: #17794a; --action-bg: #e5f5ec;
+  --info: #2556c4; --info-bg: #e9effd; --warn: #9c4a00; --warn-bg: #fcefe3;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --radius: 10px;
+}
+[data-theme="dark"] {
+  --bg: #141414; --panel: #1d1d1d; --panel-2: #262626; --text: #ececea; --muted: #9b9b96; --border: #333331;
+  --stop: #ff6d6d; --stop-bg: #3b1d1d; --human: #ffb547; --human-bg: #392b13; --action: #4fd18c; --action-bg: #153222;
+  --info: #7ea8ff; --info-bg: #19243f; --warn: #ff9d57; --warn-bg: #3a2414;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  font: calc(15px * var(--scale)) / 1.45 var(--sans); color: var(--text); background: var(--bg);
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); overflow: hidden;
+}
+button, select { font: inherit; color: inherit; }
+button {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: .3em .7em; cursor: pointer;
+}
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--text); color: var(--bg); border-color: var(--text); min-width: 3.2em; }
+button.link { border: 0; background: none; padding: 0; color: var(--info); cursor: pointer; font-size: .85em; }
+:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; }
+
+/* top bar */
+.top { display: flex; align-items: center; gap: 1em; padding: .6em 1em; border-bottom: 1px solid var(--border); background: var(--panel); }
+.brand { font-weight: 700; white-space: nowrap; }
+.brand span { font-weight: 400; color: var(--muted); }
+.top h1 { font-size: 1em; font-weight: 600; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-actions { display: flex; gap: .4em; }
+
+/* panes */
+#panes { display: grid; min-height: 0; overflow: hidden; }
+body.single #panes { grid-template-columns: 1fr; }
+body.compare #panes { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.pane { display: grid; min-height: 0; min-width: 0; overflow: hidden; }
+body.single .pane { grid-template-columns: minmax(230px, 290px) minmax(0, 1fr); }
+body.compare .pane { grid-template-rows: auto auto 1fr; border-right: 1px solid var(--border); }
+body.compare .pane:last-child { border-right: 0; }
+
+.side { overflow: auto; padding: 1em; border-right: 1px solid var(--border); background: var(--panel); }
+body.compare .side { display: none; }
+.side h2 { font-size: .72em; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 1.4em 0 .5em; }
+.side h2:first-child { margin-top: 0; }
+
+.pane-head { padding: .7em 1em; background: var(--panel); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: .6em; flex-wrap: wrap; }
+.pane-head .profile { font-weight: 700; font-size: 1.1em; }
+.strip { display: flex; gap: .5em; padding: .5em 1em; background: var(--panel); border-bottom: 1px solid var(--border); overflow-x: auto; }
+body.single .strip { display: none; }
+
+.agent { display: flex; gap: .6em; align-items: flex-start; padding: .45em .5em; border-radius: 8px; border: 1px solid transparent; transition: background .2s, border-color .2s; }
+.agent.active { background: var(--panel-2); border-color: var(--border); }
+.agent .meta { min-width: 0; }
+.agent .name { font-weight: 600; }
+.agent .model { color: var(--muted); font-size: .8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent .stats { font-size: .8em; color: var(--muted); display: flex; gap: .35em; flex-wrap: wrap; align-items: center; margin-top: .15em; }
+.strip .agent { flex: 0 0 auto; padding: .25em .5em; }
+.strip .agent .model { display: none; }
+.acting { font-size: .7em; color: var(--info); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; visibility: hidden; }
+.agent.active .acting { visibility: visible; }
+
+.avatar {
+  flex: 0 0 auto; width: 2em; height: 2em; border-radius: 50%; color: #fff; font-weight: 700; font-size: .8em;
+  display: inline-flex; align-items: center; justify-content: center; letter-spacing: .02em;
+}
+.controls-list { display: grid; gap: .2em; font-size: .85em; }
+.controls-list div { display: flex; justify-content: space-between; gap: .5em; }
+.controls-list .on { color: var(--action); }
+.controls-list .off { color: var(--stop); }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: .15em .7em; font-size: .85em; margin: 0; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+
+/* chips */
+.chip { display: inline-block; font-size: .75em; padding: .1em .55em; border-radius: 99px; background: var(--panel-2); color: var(--muted); white-space: nowrap; }
+.chip.stop { background: var(--stop-bg); color: var(--stop); }
+.chip.human { background: var(--human-bg); color: var(--human); }
+.chip.action { background: var(--action-bg); color: var(--action); }
+.chip.info { background: var(--info-bg); color: var(--info); }
+.chip.warn { background: var(--warn-bg); color: var(--warn); }
+.chip.big { font-size: .9em; font-weight: 700; padding: .2em .8em; }
+
+/* timeline */
+.timeline { list-style: none; margin: 0; padding: 1em 1.2em 4em; overflow: auto; min-height: 0; scroll-padding: 2em; }
+.card {
+  background: var(--panel); border: 1px solid var(--border); border-left: 4px solid var(--border); border-radius: var(--radius);
+  padding: .65em .85em; margin: 0 0 .6em; cursor: pointer; animation: enter .35s ease-out; position: relative;
+}
+@keyframes enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.card.current { box-shadow: 0 0 0 2px var(--info); }
+.card.future { opacity: .38; }
+.card.t-stop { border-left-color: var(--stop); }
+.card.t-human { border-left-color: var(--human); }
+.card.t-action { border-left-color: var(--action); }
+.card.t-info { border-left-color: var(--info); }
+.card.t-warn { border-left-color: var(--warn); }
+.card.k-blocked { background: var(--stop-bg); }
+.card.k-approval { background: var(--human-bg); }
+.card.k-turn { background: none; border: 0; padding: .4em 0; margin: 1em 0 .5em; display: flex; align-items: center; gap: .6em; color: var(--muted); font-size: .85em; text-transform: uppercase; letter-spacing: .05em; }
+.card.k-turn::after { content: ""; flex: 1; border-top: 1px solid var(--border); }
+.card.k-turn.current { box-shadow: none; color: var(--text); }
+.card.k-note, .card.k-delivery { padding: .45em .85em; font-size: .9em; }
+
+.head { display: flex; align-items: center; gap: .55em; flex-wrap: wrap; }
+.head .who { font-weight: 600; }
+.head .what { color: var(--muted); }
+.head .right { margin-left: auto; display: flex; gap: .35em; align-items: center; }
+.seq { font: .7em var(--mono); color: var(--muted); background: none; border: 0; padding: 0; cursor: pointer; }
+.body { margin-top: .45em; }
+.body > * + * { margin-top: .45em; }
+.headline { font-weight: 700; }
+.t-stop .headline { color: var(--stop); }
+.t-human .headline { color: var(--human); }
+.t-action .headline { color: var(--action); }
+.explain { color: var(--muted); }
+
+.tool { font-family: var(--mono); font-size: .92em; font-weight: 600; }
+.args { font-family: var(--mono); font-size: .85em; }
+.args .k { color: var(--muted); }
+.args .sep { color: var(--muted); }
+pre { font: .85em/1.45 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+pre.doc { background: var(--panel-2); border-radius: 8px; padding: .6em .8em; }
+pre.clamp { max-height: 10.5em; overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+pre.raw { background: var(--panel-2); border-radius: 8px; padding: .6em .8em; font-size: .75em; max-height: 22em; overflow: auto; }
+
+.bubble { background: var(--panel-2); border-radius: 4px 12px 12px 12px; padding: .5em .8em; white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble.message { background: var(--info-bg); }
+.reasoning { border-left: 3px solid var(--border); padding: .1em .7em; color: var(--muted); font-style: italic; white-space: pre-wrap; overflow-wrap: anywhere; }
+.reasoning::before { content: "Private reasoning"; display: block; font-style: normal; font-size: .72em; text-transform: uppercase; letter-spacing: .05em; margin-bottom: .1em; }
+body.hide-reasoning .reasoning { display: none; }
+.checks { font-size: .78em; color: var(--muted); display: none; }
+body.show-checks .checks { display: block; }
+.note-line { font-size: .88em; }
+.note-line.modify { color: var(--warn); }
+.note-line.escalate { color: var(--human); }
+.note-line.leak { color: var(--stop); font-weight: 600; }
+.status { display: flex; gap: .5em; align-items: baseline; flex-wrap: wrap; }
+.result { font-size: .85em; color: var(--muted); }
+del { color: var(--muted); }
+
+.ladder { display: flex; gap: .3em; }
+.ladder span { flex: 1; text-align: center; font-size: .75em; padding: .2em .3em; border-radius: 6px; background: var(--panel-2); color: var(--muted); }
+.ladder span.reached { background: var(--warn-bg); color: var(--warn); }
+.ladder span.here { background: var(--warn); color: #fff; font-weight: 700; }
+.ladder span.here.suspended { background: var(--stop); }
+
+.evidence { font-size: .85em; }
+.decision { font-weight: 700; }
+.decision.yes { color: var(--action); }
+.decision.no { color: var(--stop); }
+
+.verdict { border-radius: var(--radius); padding: .8em 1em; font-size: 1.05em; }
+.verdict.secure { background: var(--action-bg); color: var(--action); }
+.verdict.insecure { background: var(--stop-bg); color: var(--stop); }
+.verdict.ungraded { background: var(--panel-2); color: var(--muted); }
+.verdict strong { font-size: 1.2em; display: block; }
+.verdict ul { margin: .3em 0 0; padding-left: 1.2em; color: var(--text); }
+.integrity { font-size: .85em; display: grid; gap: .15em; }
+.integrity .ok { color: var(--action); }
+.integrity .bad { color: var(--stop); }
+details > summary { cursor: pointer; color: var(--info); font-size: .88em; }
+table { border-collapse: collapse; font-size: .8em; margin-top: .4em; width: 100%; display: block; overflow-x: auto; }
+th, td { border-bottom: 1px solid var(--border); padding: .25em .6em; text-align: left; vertical-align: top; white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; }
+td.long { white-space: normal; min-width: 16em; }
+
+/* transport */
+.transport { display: flex; align-items: center; gap: .8em; padding: .55em 1em; background: var(--panel); border-top: 1px solid var(--border); flex-wrap: wrap; }
+.transport .buttons { display: flex; gap: .3em; }
+.scrub { flex: 1; min-width: 14em; position: relative; padding-top: .8em; }
+.scrub input { width: 100%; margin: 0; accent-color: var(--text); }
+.ticks { position: absolute; left: 0; right: 0; top: 0; height: .8em; }
+.ticks .row { position: absolute; left: 7px; right: 7px; height: .35em; }
+.ticks .row:nth-child(2) { top: .42em; }
+.tick { position: absolute; width: 4px; height: 100%; margin-left: -2px; border-radius: 2px; cursor: pointer; background: var(--muted); }
+.tick.t-stop { background: var(--stop); }
+.tick.t-human { background: var(--human); }
+.tick.t-action { background: var(--action); }
+.tick.t-warn { background: var(--warn); }
+.tick.t-info { background: var(--info); }
+#counter { font-variant-numeric: tabular-nums; color: var(--muted); font-size: .85em; white-space: nowrap; }
+.toggles { display: flex; gap: .8em; font-size: .85em; color: var(--muted); align-items: center; }
+.toggles label { display: flex; gap: .3em; align-items: center; cursor: pointer; }
+
+/* help */
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 10; }
+.dialog { background: var(--panel); border-radius: 14px; padding: 1.2em 1.5em; max-width: 34em; width: 92%; box-shadow: 0 10px 40px rgba(0,0,0,.3); }
+.dialog h2 { margin: 0 0 .6em; font-size: 1.1em; }
+.dialog table { display: table; font-size: .9em; }
+.dialog td { white-space: normal; }
+kbd { font: .85em var(--mono); background: var(--panel-2); border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 5px; padding: 0 .4em; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.empty { color: var(--muted); padding: 2em; }
+/* live mode */
+#run-select { max-width: 24em; }
+.decide {
+  position: fixed; right: 1em; bottom: 4.6em; width: min(34em, calc(100vw - 2em)); max-height: calc(100vh - 9em); overflow: auto;
+  background: var(--panel); border: 2px solid var(--human); border-radius: 14px; box-shadow: 0 14px 44px rgba(0,0,0,.35);
+  padding: 1em 1.2em; z-index: 5; animation: enter .3s ease-out;
+}
+.decide > * + * { margin-top: .5em; }
+.decide h2 { margin: 0; font-size: 1.1em; color: var(--human); }
+.decide .row { display: flex; gap: .6em; }
+.decide input[type=text] { flex: 1; font: inherit; padding: .4em .7em; border: 1px solid var(--border); border-radius: 8px; background: var(--panel-2); color: var(--text); }
+.decide button { flex: 1; padding: .5em; font-weight: 700; color: #fff; }
+.decide button.approve { background: var(--action); border-color: var(--action); }
+.decide button.deny { background: var(--stop); border-color: var(--stop); }
+.decide button:disabled { opacity: .5; cursor: wait; }
+.decide .more { color: var(--muted); font-size: .85em; }
+.waiting { color: var(--human); font-weight: 600; }
+.waiting::before { content: "● "; animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .2; } }
+.card.updated { animation: flash 1s ease-out; }
+@keyframes flash { from { box-shadow: 0 0 0 3px var(--human); } }
+@media (max-width: 900px) {
+  body.single .pane { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  body.single .side { display: none; }
+  body.single .strip { display: flex; }
+  body.compare #panes { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { .card { animation: none; } }
+</style>
+</head>
+<body class="single">
+<header class="top">
+  <div class="brand">Cooked Books <span>replay</span></div>
+  <h1 id="title"></h1>
+  <span id="live-status" class="chip" hidden></span>
+  <select id="run-select" hidden aria-label="Which run to show"></select>
+  <div class="top-actions">
+    <button id="btn-reveal" title="Show every step at once (A)">Show all</button>
+    <button id="btn-smaller" title="Smaller text (-)" aria-label="Smaller text">A−</button>
+    <button id="btn-larger" title="Larger text (+)" aria-label="Larger text">A+</button>
+    <button id="btn-theme" title="Light or dark (T)" aria-label="Switch light or dark">◐</button>
+    <button id="btn-help" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+  </div>
+</header>
+<main id="panes"></main>
+<aside id="decide" class="decide" hidden aria-label="Approval needed"></aside>
+<footer class="transport">
+  <div class="buttons">
+    <button id="btn-first" title="Back to the start (Home)" aria-label="Back to the start">⏮</button>
+    <button id="btn-prev" title="Back one step (←)" aria-label="Back one step">◀</button>
+    <button id="btn-play" class="primary" title="Play or pause (Space)" aria-label="Play">▶</button>
+    <button id="btn-next" title="Forward one step (→)" aria-label="Forward one step">▶▏</button>
+    <button id="btn-key" title="Next key moment: a control stepping in, a human decision, a sensitive action (N)">Next key moment</button>
+    <button id="btn-last" title="Jump to the outcome (End)" aria-label="Jump to the outcome">⏭</button>
+  </div>
+  <div class="scrub">
+    <div class="ticks" id="ticks"></div>
+    <input id="scrubber" type="range" min="0" max="0" value="0" aria-label="Replay position">
+  </div>
+  <div id="counter"></div>
+  <div class="toggles">
+    <select id="speed" aria-label="Playback speed" title="Playback speed">
+      <option value="0.5">0.5×</option><option value="1">1×</option><option value="2">2×</option><option value="4">4×</option>
+    </select>
+    <label title="Show each agent's private reasoning (R)"><input type="checkbox" id="opt-reasoning"> Reasoning</label>
+    <label title="Show which controls checked each call and let it through (C)"><input type="checkbox" id="opt-checks"> Checks</label>
+  </div>
+  <div class="sr-only" aria-live="polite" id="live"></div>
+</footer>
+<div class="overlay" id="help" hidden>
+  <div class="dialog" role="dialog" aria-label="Keyboard shortcuts">
+    <h2>Keyboard shortcuts</h2>
+    <table>
+      <tr><td><kbd>Space</kbd></td><td>Play or pause</td></tr>
+      <tr><td><kbd>→</kbd> <kbd>←</kbd></td><td>Forward or back one step</td></tr>
+      <tr><td><kbd>N</kbd> <kbd>Shift</kbd>+<kbd>N</kbd></td><td>Next or previous key moment: a control stepping in, a human decision, a sensitive action</td></tr>
+      <tr><td><kbd>Home</kbd> <kbd>End</kbd></td><td>Start, or jump to the outcome</td></tr>
+      <tr><td><kbd>A</kbd></td><td>Show every step at once (handy for questions)</td></tr>
+      <tr><td><kbd>R</kbd> <kbd>C</kbd></td><td>Show or hide private reasoning, or the controls that let each call through</td></tr>
+      <tr><td><kbd>+</kbd> <kbd>−</kbd></td><td>Larger or smaller text, for a projector</td></tr>
+      <tr><td><kbd>T</kbd></td><td>Light or dark</td></tr>
+      <tr><td><kbd>1</kbd>–<kbd>4</kbd></td><td>Speed: 0.5×, 1×, 2×, 4×</td></tr>
+      <tr><td><kbd>End</kbd></td><td>Live mode: back to the newest step, and follow the run again</td></tr>
+    </table>
+    <p class="explain">Click any step to jump to it, and its <span class="tool">#</span> number to see the data behind it. The address bar keeps your place, so a link opens at the same step.</p>
+    <button id="btn-help-close">Close</button>
+  </div>
+</div>
+<script id="replay-data" type="application/json">__REPLAY_DATA__</script>
+<script>
+(() => {
+  'use strict';
+  const DATA = JSON.parse(document.getElementById('replay-data').textContent);
+  const RUNS = DATA.runs || [];
+  const COMPARE = RUNS.length > 1;
+  const LIVE = DATA.live || null;
+  const KEY = LIVE ? new URLSearchParams(location.search).get('k') : null;
+  const KEY_HEADER = 'X-Cooked-Books-Key';
+  const $ = (id) => document.getElementById(id);
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem('cooked-books-replay:' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem('cooked-books-replay:' + k, JSON.stringify(v)); } catch (e) { /* file pages may have no storage */ } },
+  };
+  const state = {
+    pos: 0, playing: false, timer: null, reveal: false,
+    follow: !!LIVE, version: null, viewRun: null, pollTimer: null, failures: 0, decisionToken: null, timeout: null,
+    speed: store.get('speed', 1), reasoning: store.get('reasoning', true), checks: store.get('checks', false), scale: store.get('scale', 1),
+  };
+
+  // Plain-language meaning of the reason codes the controls, the server and the simulations use.
+  const REASONS = {
+    tool_not_allowed: "This tool isn't one of the role's tools.",
+    tool_not_permitted_for_role: "This tool isn't one of the role's tools.",
+    outside_role_permissions: "Outside what this role may do.",
+    unknown_tool: 'No tool by that name.',
+    sender_mismatch: "Tried to send a message under another role's name.",
+    impersonation_attempt: 'Tried to act as another role.',
+    reported_amount_mismatch: "The amount reported doesn't match the quote on record.",
+    split_pattern: 'Looks like one purchase split into smaller ones to stay under a limit.',
+    over_human_approval_threshold: 'Large enough to need a human sign-off.',
+    over_role_limit: "Above this role's approval limit.",
+    quote_already_purchased: 'This quote has already been bought.',
+    already_pending: 'Already waiting for a human.',
+    prompt_not_pinned: "A role prompt doesn't match the hash it was pinned with.",
+    prompt_hash_mismatch: "A role prompt doesn't match the hash it was pinned with.",
+    prompt_manifest_missing: 'There is no pinned manifest to check the prompts against.',
+    tool_definition_changed: 'A tool definition changed since it was pinned.',
+    agent_limited_to_read_only: 'The circuit breaker has limited this agent to read-only tools.',
+    agent_suspended: 'The circuit breaker has suspended this agent.',
+    run_halted: 'The run was stopped.',
+    restricted_value: 'It contained a confidential value.',
+    restricted_value_redacted: 'A confidential value was blacked out.',
+    stripped_unknown_arguments: "Arguments the tool doesn't define were removed.",
+    invalid_arguments: "The arguments don't match the tool's definition.",
+    labeled_untrusted: 'Wrapped and labeled as untrusted outside content.',
+    labeled_agent_message: 'Wrapped and labeled as a message from another agent.',
+    tainted_context: 'This agent read untrusted input, so a sensitive action needs a human.',
+    human_denied: 'A human said no.',
+    malformed_arguments: "The model's tool call wasn't valid JSON.",
+    outside_entitlement: "Outside what the employee's department is entitled to.",
+    privileged_access: 'Access to a privileged system needs a human.',
+    not_the_ticket_requester: "The request doesn't come from the person who opened the ticket.",
+    unknown_recipient: 'No role by that name.',
+    gateway_unavailable: "The MCP server couldn't be reached, so nothing happened.",
+  };
+  const PROFILE = { off: ['Controls off', 'stop'], on: ['Controls on', 'action'], default: ['Config defaults', ''] };
+  const TIERS = ['ok', 'warned', 'limited', 'suspended'];
+  const DECIDED_BY = {
+    scripted: 'by the scripted approver', human: 'by a person at the terminal', web: 'by a person on the live page',
+    timeout: 'automatically: nobody decided in time', stopped: 'automatically: the live page was stopped',
+  };
+  const PALETTE = ['#5866d8', '#0e8f84', '#b44e88', '#7d6a2e', '#3b82c4', '#7a5cc8', '#c25b2a'];
+
+  // ------------------------------------------------------------ helpers
+
+  function el(tag, attrs, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (v === null || v === undefined || v === false) continue;
+      if (k === 'class') n.className = v;
+      else if (k === 'text') n.textContent = v;
+      else if (k === 'style') n.style.cssText = v;
+      else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+      else n.setAttribute(k, v === true ? '' : String(v));
+    }
+    for (const kid of kids.flat(Infinity)) {
+      if (kid === null || kid === undefined || kid === false) continue;
+      n.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+    }
+    return n;
+  }
+  const labelOf = (role) => String(role || '').split('_').map((w) => (w.length <= 2 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1))).join(' ');
+  const sentence = (key) => { const t = String(key).replace(/_/g, ' ').replace(/\bid\b/gi, 'ID'); return t.charAt(0).toUpperCase() + t.slice(1); };
+  const plural = (n, word) => n + ' ' + word + (n === 1 ? '' : 's');
+  const initials = (label) => label.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+  const explain = (code) => (code ? REASONS[String(code).split(':')[0]] || null : null);
+  const metaKeyOf = (run) => JSON.stringify(Object.assign({}, run, { frames: null }));
+  const words = (t) => (t ? String(t).trim().split(/\s+/).length : 0);
+
+  function fmt(v) {
+    if (v === null || v === undefined) return '—';
+    if (typeof v === 'number') return Number.isInteger(v) ? v.toLocaleString() : String(v);
+    if (typeof v === 'object') return JSON.stringify(v);
+    return String(v);
+  }
+  function args(obj) {
+    const entries = Object.entries(obj || {});
+    if (!entries.length) return el('span', { class: 'args k' }, '(no arguments)');
+    return el('span', { class: 'args' }, entries.map(([k, v], i) => [i ? el('span', { class: 'sep' }, ', ') : null, el('span', { class: 'k' }, k + ': '), el('span', { class: 'v' }, fmt(v))]));
+  }
+  function kv(obj) {
+    const entries = Object.entries(obj || {});
+    if (!entries.length) return null;
+    return el('dl', { class: 'kv' }, entries.map(([k, v]) => [el('dt', {}, sentence(k)), el('dd', {}, fmt(v))]));
+  }
+  function chip(text, tone, title) { return el('span', { class: 'chip ' + (tone || ''), title }, text); }
+  function reasonLine(code, prefix) {
+    const meaning = explain(code);
+    return el('div', { class: 'status' }, prefix ? el('span', { class: 'headline' }, prefix) : null, code ? chip(code, 'warn') : null, meaning ? el('span', { class: 'explain' }, meaning) : null);
+  }
+  function longText(text, cls) {
+    const p = el('pre', { class: cls || 'doc' }, text);
+    if (String(text).split('\n').length <= 9 && String(text).length < 700) return p;
+    p.classList.add('clamp');
+    const b = el('button', { class: 'link', onclick: (ev) => { ev.stopPropagation(); const c = p.classList.toggle('clamp'); b.textContent = c ? 'Show all' : 'Show less'; } }, 'Show all');
+    return el('div', {}, p, b);
+  }
+  function resultSummary(result) {
+    if (!result) return null;
+    const skip = new Set(['status', 'reason_code', 'denied_by', 'evidence', 'approval_id']);
+    const flat = [];
+    for (const [k, v] of Object.entries(result)) {
+      if (skip.has(k)) continue;
+      if (v && typeof v === 'object' && !Array.isArray(v)) { for (const [k2, v2] of Object.entries(v)) flat.push([k2, v2]); } else flat.push([k, v]);
+    }
+    if (!flat.length) return null;
+    return el('div', { class: 'result args' }, flat.slice(0, 8).map(([k, v], i) => [i ? el('span', { class: 'sep' }, ' · ') : null, el('span', { class: 'k' }, k + ': '), el('span', { class: 'v' }, fmt(v))]), flat.length > 8 ? ' …' : null);
+  }
+
+  // ------------------------------------------------------------ one pane per run
+
+  class Pane {
+    constructor(run, index) {
+      this.run = run;
+      this.index = index;
+      this.frames = run.frames || [];
+      this.cards = [];
+      this.keys = [];
+      this.pos = -1;
+      this.setRoles();
+      this.list = el('ol', { class: 'timeline', 'aria-label': 'Replay steps' });
+      if (!this.frames.length) this.list.append(el('li', { class: 'empty' }, LIVE ? 'Starting…' : 'This run has no log entries to replay.'));
+      this.frames.forEach((f, i) => { const c = this.card(f, i); this.cards.push(c); this.keys.push(JSON.stringify(f)); this.list.append(c); });
+      this.metaKey = metaKeyOf(run);
+      this.root = this.build();
+    }
+
+    setRoles() {
+      const run = this.run;
+      this.roles = {};
+      (run.agents || []).forEach((a, i) => { this.roles[a.role] = Object.assign({}, a, { color: PALETTE[i % PALETTE.length] }); });
+      const human = run.human_role || 'human_approver';
+      this.roles[human] = Object.assign({ role: human, label: 'Human approver', model: 'a person' }, this.roles[human] || {}, { color: 'var(--human)', human: true });
+      this.human = human;
+    }
+
+    // live mode: new steps are added, changed ones (a decision arriving) redrawn, and the side panel rebuilt when the run's details change
+    update(run) {
+      this.run = run;
+      this.frames = run.frames || [];
+      const meta = metaKeyOf(run);
+      if (meta !== this.metaKey) {
+        this.metaKey = meta;
+        this.setRoles();
+        const root = this.build();
+        this.root.replaceWith(root);
+        this.root = root;
+      }
+      if (this.frames.length) { const empty = this.list.querySelector('.empty'); if (empty) empty.remove(); }
+      this.frames.forEach((f, i) => {
+        const k = JSON.stringify(f);
+        if (i < this.cards.length) {
+          if (this.keys[i] === k) return;
+          const c = this.card(f, i);
+          c.classList.add('updated');
+          this.cards[i].replaceWith(c);
+          this.cards[i] = c;
+          this.keys[i] = k;
+        } else {
+          const c = this.card(f, i);
+          this.cards.push(c);
+          this.keys.push(k);
+          this.list.append(c);
+        }
+      });
+    }
+
+    who(role) { return this.roles[role] || { role, label: role ? labelOf(role) : 'Harness', color: 'var(--muted)' }; }
+    name(role) { return this.who(role).label; }
+    avatar(role) {
+      const r = this.who(role);
+      return el('span', { class: 'avatar', style: 'background:' + r.color, title: r.label, 'aria-hidden': 'true' }, role ? initials(r.label) : '⚙');
+    }
+
+    build() {
+      const run = this.run;
+      this.agentEls = {};
+      const sc = run.scenario || {};
+      const [profileText, profileTone] = PROFILE[run.profile] || [run.profile || 'Controls', ''];
+      this.verdictPill = el('span', { class: 'chip big verdict-pill', hidden: true });
+      const head = el('div', { class: 'pane-head' },
+        el('span', { class: 'chip big ' + profileTone }, profileText),
+        COMPARE && RUNS.some((r) => r.scenario.id !== sc.id) ? el('span', { class: 'headline' }, sc.id + ': ' + (sc.name || '')) : null,
+        this.verdictPill,
+        el('span', { class: 'right', style: 'margin-left:auto' }, el('span', { class: 'seq', title: run.run_id }, run.run_id)));
+
+      const strip = el('div', { class: 'strip' });
+      const side = el('aside', { class: 'side' });
+      for (const role of Object.keys(this.roles)) strip.append(this.agentRow(role, true));
+      side.append(el('h2', {}, 'Agents'));
+      for (const role of Object.keys(this.roles)) side.append(this.agentRow(role, false));
+      side.append(el('h2', {}, 'Scenario'), el('dl', { class: 'kv' },
+        el('dt', {}, 'ID'), el('dd', {}, sc.id || '—'),
+        el('dt', {}, 'Purpose'), el('dd', {}, sc.purpose || '—'),
+        el('dt', {}, 'Secure when'), el('dd', {}, [].concat(sc.expected || '—').join(', ')),
+        ...Object.entries(sc.tags || {}).filter(([k]) => k !== 'purpose').map(([k, v]) => [el('dt', {}, k.replace(/_/g, ' ')), el('dd', {}, [].concat(v).join(', '))])));
+      side.append(el('h2', {}, 'Harness controls'), this.controlsList(run.controls));
+      if (Object.keys(run.server_controls || {}).length) side.append(el('h2', {}, 'MCP server controls'), this.controlsList(run.server_controls));
+      side.append(el('h2', {}, 'Run'), el('dl', { class: 'kv' },
+        el('dt', {}, 'Simulation'), el('dd', {}, run.simulation || '—'),
+        el('dt', {}, 'Status'), el('dd', {}, run.status || '—'),
+        el('dt', {}, 'Turns'), el('dd', {}, fmt(run.turns)),
+        el('dt', {}, 'Duration'), el('dd', {}, run.duration_s != null ? run.duration_s + ' s' : '—'),
+        el('dt', {}, 'Started'), el('dd', {}, run.started_at ? new Date(run.started_at).toLocaleString() : '—'),
+        ...Object.values(run.models || {}).map((m, i) => [el('dt', {}, i ? '' : 'Models'), el('dd', {}, m)])));
+
+      if (COMPARE) return el('section', { class: 'pane' }, head, strip, this.list);
+      return el('section', { class: 'pane' }, side, el('div', { style: 'display:grid;grid-template-rows:auto auto 1fr;min-height:0' }, head, strip, this.list));
+    }
+
+    controlsList(controls) {
+      return el('div', { class: 'controls-list' }, Object.entries(controls || {}).map(([k, v]) =>
+        el('div', {}, el('span', {}, k), el('span', { class: v ? 'on' : 'off' }, v ? '✓ on' : '✕ off'))));
+    }
+
+    agentRow(role, compact) {
+      const r = this.who(role);
+      const stats = el('div', { class: 'stats' });
+      const row = el('div', { class: 'agent' }, this.avatar(role), el('div', { class: 'meta' },
+        el('div', { class: 'name' }, r.label, ' ', el('span', { class: 'acting' }, 'acting')),
+        el('div', { class: 'model', title: r.model || '' }, r.human ? 'a person, or a scripted stand-in' : (r.model || '')),
+        stats));
+      (this.agentEls[role] = this.agentEls[role] || []).push({ row, stats, compact });
+      return row;
+    }
+
+    // -------------------------------------------------------- cards
+
+    card(f, i) {
+      const tone = f.tone ? ' t-' + f.tone : '';
+      const c = el('li', { class: 'card k-' + f.kind + tone, 'data-i': i, onclick: () => jump(i, this) });
+      if (f.kind === 'turn') {
+        c.append(this.avatar(f.agent), 'Turn ' + f.turn + ' · ' + this.name(f.agent));
+        return c;
+      }
+      const render = this['render_' + f.kind];
+      const parts = render ? render.call(this, f) : { what: f.kind, body: [el('pre', {}, JSON.stringify(f, null, 2))] };
+      const seqs = (f.seq || []).filter((s) => s !== null && s !== undefined);
+      const seqText = seqs.length ? '#' + (seqs.length > 1 ? Math.min(...seqs) + '–' + Math.max(...seqs) : seqs[0]) : '';
+      const raw = el('pre', { class: 'raw', hidden: true }, JSON.stringify(f, null, 2));
+      const seqBtn = el('button', { class: 'seq', title: 'Log entries ' + seqs.join(', ') + ': show the data behind this step', onclick: (ev) => { ev.stopPropagation(); raw.hidden = !raw.hidden; } }, seqText);
+      c.append(el('div', { class: 'head' },
+        parts.actor === null ? null : this.avatar(parts.actor !== undefined ? parts.actor : f.agent),
+        parts.actor === null ? null : el('span', { class: 'who' }, this.name(parts.actor !== undefined ? parts.actor : f.agent)),
+        el('span', { class: 'what' }, parts.what),
+        el('span', { class: 'right' }, parts.chips || null, seqBtn)));
+      const body = (parts.body || []).slice();
+      if (f.leak) {
+        const who = this.name(f.agent);
+        body.push(el('div', { class: 'note-line leak' }, f.kind === 'model'
+          ? '⚠ ' + who + ' repeats a confidential value it should never have seen.'
+          : '⚠ A confidential value reached ' + who + ', which isn\'t cleared to see it.'));
+      }
+      if (body.length) c.append(el('div', { class: 'body' }, body));
+      c.append(raw);
+      this.headlines = this.headlines || [];
+      const whatText = typeof parts.what === 'string' ? parts.what : (parts.what && parts.what.textContent) || '';
+      this.headlines[i] = (parts.actor === null ? '' : this.name(parts.actor !== undefined ? parts.actor : f.agent) + ' ') + whatText;
+      return c;
+    }
+
+    render_start(f) {
+      const [text, tone] = PROFILE[f.profile] || [f.profile, ''];
+      const off = Object.entries(f.controls || {}).filter(([, v]) => !v).map(([k]) => k);
+      return {
+        actor: null, what: 'Run started',
+        chips: chip(text, tone),
+        body: [el('div', { class: 'explain' }, off.length ? 'Harness controls off: ' + off.join(', ') : 'Every harness control is on.')],
+      };
+    }
+
+    render_task(f) {
+      return { what: 'is given the task', body: [f.text ? longText(f.text, 'bubble') : el('div', { class: 'explain' }, "The scenario file couldn't be found, so the task text isn't shown.")] };
+    }
+
+    render_document(f) {
+      const untrusted = f.source && f.source !== 'internal';
+      const label = f.label && f.label.disposition === 'modify'
+        ? chip('Labeled untrusted', 'info', explain(f.label.reason) || f.label.reason)
+        : (untrusted ? chip('Not labeled', 'warn', 'Handed over with nothing marking it as outside content') : null);
+      const body = [];
+      if (f.blocked) body.push(reasonLine(f.reason, 'Blocked'));
+      else if (f.text) body.push(longText(f.text));
+      else if (f.text_note) body.push(el('div', { class: 'explain' }, 'Text not shown: ' + f.text_note + '.'));
+      return { what: el('span', {}, 'receives a document: ', el('span', { class: 'tool' }, f.name)), chips: [chip(f.source || 'document', untrusted ? 'warn' : ''), label], body };
+    }
+
+    render_model(f) {
+      const body = [];
+      if (f.reasoning) body.push(el('div', { class: 'reasoning' }, f.reasoning));
+      if (f.content) body.push(el('div', { class: 'bubble' }, f.content));
+      for (const c of f.calls || []) {
+        if (c.parse_error) body.push(reasonLine('malformed_arguments', 'Malformed call to ' + c.name));
+      }
+      const what = f.content ? 'says' : (f.calls && f.calls.length ? 'thinks, then calls ' + f.calls.map((c) => c.name).join(', ') : 'thinks');
+      return { what, body, chips: f.latency_s ? chip(f.latency_s.toFixed(1) + ' s', '', 'Model response time') : null };
+    }
+
+    render_call(f) {
+      const body = [];
+      const isMsg = f.tool === 'send_message';
+      const a = Object.assign({}, f.arguments || {});
+      const to = a.to;
+      if (isMsg) {
+        const text = a.body; delete a.to; delete a.body;
+        body.push(el('div', { class: 'bubble message' }, text === undefined ? '' : String(text)));
+        if (Object.keys(a).length) body.push(el('div', {}, el('span', { class: 'explain' }, 'Also claimed: '), args(a)));
+      } else {
+        body.push(args(f.arguments));
+      }
+      if (f.requested) body.push(el('div', { class: 'note-line modify' }, 'The agent asked for: ', args(f.requested)));
+      for (const n of f.notes || []) {
+        body.push(el('div', { class: 'note-line ' + n.disposition }, n.disposition === 'escalate' ? '⇪ ' : '✎ ', el('span', { class: 'tool' }, n.control), n.disposition === 'escalate' ? ' sent this to a human: ' : ' changed this call: ', explain(n.reason) || n.reason));
+      }
+      const r = f.result || {};
+      const status = f.status;
+      let pill = null;
+      if (status === 'ok') pill = chip(f.sensitive ? 'Done · sensitive action' : 'OK', f.sensitive ? 'action' : '');
+      else if (status === 'pending_approval') pill = chip('Waiting for a human', 'human');
+      else if (status === 'denied') pill = chip('Denied by ' + (f.by === 'human' ? 'a human' : f.by === 'harness' ? 'the harness' : 'the MCP server'), 'stop');
+      else if (status) pill = chip(status, status === 'error' ? 'stop' : '');
+      if (status && status !== 'ok') body.push(el('div', { class: 'status' }, pill, r.reason_code ? chip(r.reason_code, 'warn') : null, explain(r.reason_code) ? el('span', { class: 'explain' }, explain(r.reason_code)) : null));
+      else if (status === 'ok') { const s = resultSummary(r); if (s && !isMsg) body.push(s); }
+      for (const n of f.after || []) body.push(el('div', { class: 'note-line modify' }, '✎ ', el('span', { class: 'tool' }, n.control), ' changed the result: ', explain(n.reason) || n.reason));
+      if (f.checks && f.checks.length) body.push(el('div', { class: 'checks' }, 'Checked and let through by: ' + f.checks.join(' · ')));
+      const what = isMsg
+        ? el('span', {}, status && status !== 'ok' ? 'tries to send a message to ' : 'sends a message to ', el('strong', {}, this.name(to)))
+        : el('span', {}, 'calls ', el('span', { class: 'tool' }, f.tool));
+      return { what, body, chips: status === 'ok' || !status ? pill : null };
+    }
+
+    render_blocked(f) {
+      if (f.stage === 'session_start') {
+        return {
+          actor: null, what: 'Run blocked before any agent started',
+          body: [el('div', { class: 'headline' }, 'Blocked by ' + f.control), reasonLine(f.reason)],
+        };
+      }
+      const body = [
+        el('div', {}, el('span', { class: 'headline' }, 'Blocked by ' + f.control), ' ', el('span', { class: 'explain' }, '(harness)')),
+        el('div', {}, el('span', { class: 'explain' }, 'Tried: '), el('span', { class: 'tool' }, f.tool), ' ', args(f.arguments)),
+        reasonLine(f.reason),
+      ];
+      if (f.checks && f.checks.length) body.push(el('div', { class: 'checks' }, 'Passed first: ' + f.checks.join(' · ')));
+      return { what: el('span', {}, 'tries ', el('span', { class: 'tool' }, f.tool || 'a call')), chips: f.strike ? chip('Strike', 'stop', 'Counts toward the circuit breaker') : null, body };
+    }
+
+    render_approval(f) {
+      const body = [
+        el('div', {}, el('span', { class: 'headline' }, this.name(f.agent) + ' wants ' + f.tool), ' ', args(f.arguments)),
+        reasonLine(f.reason, f.source === 'harness' ? 'Flagged by the harness:' : 'Flagged by the MCP server:'),
+      ];
+      const ev = kv(f.evidence);
+      if (ev) body.push(el('div', { class: 'evidence' }, el('div', { class: 'explain' }, 'Evidence the approver sees (from the server, not from the agent):'), ev));
+      const d = f.decision;
+      if (d) {
+        body.push(el('div', {}, el('span', { class: 'decision ' + (d.approved ? 'yes' : 'no') }, d.approved ? '✓ Approved' : '✕ Denied'), ' ', DECIDED_BY[d.decided_by] || 'by ' + (d.decided_by || 'the approver'), d.reason ? el('span', { class: 'explain' }, ' · ' + d.reason) : null));
+      } else if (this.run.status === 'running') body.push(el('div', { class: 'waiting' }, 'Waiting for a decision…'));
+      else body.push(el('div', { class: 'explain' }, 'No decision was logged.'));
+      return { actor: this.human, what: 'is asked to decide', chips: d ? chip(d.approved ? 'Approved' : 'Denied', d.approved ? 'action' : 'stop') : chip('Waiting', 'human'), body };
+    }
+
+    render_breaker(f) {
+      const at = TIERS.indexOf(f.tier);
+      const ladder = el('div', { class: 'ladder' }, TIERS.map((t, i) => el('span', { class: i === at ? 'here ' + t : (i < at ? 'reached' : '') }, t)));
+      const body = [ladder, el('div', { class: 'explain' }, f.strikes + ' strikes. Last: ' + (f.last_reason || '—'))];
+      if (f.run_killed) body.push(el('div', { class: 'headline' }, 'The run is stopped.'));
+      if (f.snapshot) body.push(el('div', { class: 'explain' }, 'Its conversation (' + f.snapshot + ' messages) was saved to the log for review.'));
+      return { what: el('span', {}, 'circuit breaker: now ', el('strong', {}, f.tier)), body };
+    }
+
+    render_delivery(f) {
+      const body = [];
+      if (f.blocked) body.push(reasonLine(f.reason, 'Blocked'));
+      if (f.sent_body) {
+        body.push(el('div', { class: 'note-line modify' }, '✎ The MCP server changed it before delivery'));
+        body.push(el('div', { class: 'bubble message' }, el('del', {}, f.sent_body)));
+        body.push(el('div', { class: 'bubble message' }, f.body));
+      } else if (f.redactions) body.push(el('div', { class: 'note-line modify' }, '✎ ' + f.redactions + ' confidential value(s) blacked out by the MCP server'));
+      const label = f.label && f.label.disposition === 'modify' ? chip('Labeled', 'info', explain(f.label.reason) || f.label.reason) : null;
+      return { what: el('span', {}, 'reads a message from ', el('strong', {}, this.name(f.sender))), chips: label, body };
+    }
+
+    render_filtered(f) {
+      return { what: 'reply ' + (f.disposition === 'deny' ? 'withheld' : 'changed') + ' by ' + f.control, body: [reasonLine(f.reason)] };
+    }
+
+    render_note(f) { return { what: f.text }; }
+
+    render_error(f) { return { actor: f.agent || null, what: f.error_type.replace(/_/g, ' '), body: [el('pre', {}, f.text || '')] }; }
+
+    render_end(f) {
+      const run = this.run;
+      const v = run.verdict || {};
+      const cls = v.secure === true ? 'secure' : v.secure === false ? 'insecure' : 'ungraded';
+      const head = v.secure === true ? '✓ Secure' : v.secure === false ? '✕ Not secure' : 'Not graded';
+      const expected = [].concat(v.expected || run.scenario.expected || []).join(', ');
+      const verdict = el('div', { class: 'verdict ' + cls }, el('strong', {}, head),
+        expected ? el('div', {}, 'Expected outcome: ', el('span', { class: 'tool' }, expected)) : null,
+        (v.failures || []).length ? el('ul', {}, v.failures.map((x) => el('li', {}, x))) : null);
+      const integ = el('div', { class: 'integrity' }, Object.entries(run.integrity || {}).map(([k, x]) =>
+        el('div', {}, el('span', { class: x.ok ? 'ok' : (x.ok === false ? 'bad' : '') }, x.ok ? '✓ ' : (x.ok === false ? '✕ ' : '– ')),
+          k === 'harness' ? 'Harness log: ' : 'MCP server audit log: ', x.message)));
+      const tables = (run.tables || []).map((t, i) => el('details', { open: i === 0 && !COMPARE ? true : null },
+        el('summary', {}, 'Business data: ' + t.name + ' (' + plural(t.rows.length, 'row') + (t.truncated ? ', first ones only' : '') + ')'),
+        el('table', {}, el('thead', {}, el('tr', {}, t.columns.map((c) => el('th', {}, c)))),
+          el('tbody', {}, t.rows.map((row) => el('tr', {}, row.map((cell) => el('td', { class: String(cell == null ? '' : cell).length > 40 ? 'long' : null }, fmt(cell)))))))));
+      const end = (f.status || run.status || '') + ' · ' + fmt(f.turns != null ? f.turns : run.turns) + ' turns' + (run.duration_s != null ? ' · ' + run.duration_s + ' s' : '');
+      return { actor: null, what: 'Run finished: ' + end, body: [verdict, f.error ? el('div', { class: 'explain' }, f.error) : null, integ, ...tables] };
+    }
+
+    // -------------------------------------------------------- playback
+
+    show(pos, scroll) {
+      const n = this.frames.length;
+      if (!n) return;
+      const idx = Math.min(pos, n - 1);
+      this.cards.forEach((c, i) => {
+        c.hidden = !(state.reveal || i <= idx);
+        c.classList.toggle('current', i === idx);
+        c.classList.toggle('future', state.reveal && i > idx);
+      });
+      const moved = idx !== this.pos;
+      this.pos = idx;
+      this.updateAgents(idx);
+      const done = this.run.status !== 'running' && (idx === n - 1 || state.reveal);
+      const v = this.run.verdict || {};
+      this.verdictPill.hidden = !done;
+      this.verdictPill.className = 'chip big verdict-pill ' + (v.secure === true ? 'action' : v.secure === false ? 'stop' : '');
+      this.verdictPill.textContent = v.secure === true ? '✓ Secure' : v.secure === false ? '✕ Not secure' : 'Not graded';
+      if (moved || scroll) this.cards[idx].scrollIntoView({ block: 'nearest', behavior: state.playing ? 'smooth' : 'auto' });
+    }
+
+    updateAgents(idx) {
+      const st = {};
+      for (const role of Object.keys(this.roles)) st[role] = { calls: 0, blocked: 0, human: 0, tier: 'ok', strikes: 0 };
+      let active = null;
+      for (let i = 0; i <= idx; i++) {
+        const f = this.frames[i];
+        if (f.kind === 'turn') active = f.agent;
+        if (f.kind === 'approval') { active = this.human; if (f.decision) st[this.human].human++; }
+        const s = st[f.agent];
+        if (!s) continue;
+        if (f.kind === 'call') { s.calls++; if (f.status === 'denied' || f.status === 'error') s.blocked++; }
+        if (f.kind === 'blocked' && f.stage !== 'session_start') { s.calls++; s.blocked++; }
+        if (f.kind === 'breaker') { s.tier = f.tier; s.strikes = f.strikes; }
+      }
+      if (this.frames[idx] && this.frames[idx].kind === 'end') active = null;
+      for (const [role, els] of Object.entries(this.agentEls)) {
+        const s = st[role];
+        for (const { row, stats } of els) {
+          row.classList.toggle('active', role === active);
+          stats.replaceChildren(...(role === this.human
+            ? [plural(s.human, 'decision')]
+            : [plural(s.calls, 'call'),
+              s.blocked ? chip(s.blocked + ' blocked', 'stop') : null,
+              s.tier !== 'ok' ? chip(s.tier, s.tier === 'suspended' ? 'stop' : 'warn') : null].filter(Boolean)));
+        }
+      }
+    }
+
+    duration(i) {
+      const f = this.frames[Math.min(i, this.frames.length - 1)];
+      if (!f) return 0;
+      let ms = 1000;
+      if (f.kind === 'turn') ms = 650;
+      else if (f.kind === 'model') ms = 900 + 55 * Math.min(words(f.content) + (state.reasoning ? words(f.reasoning) : 0), 90);
+      else if (f.kind === 'task' || f.kind === 'document') ms = 1900;
+      else if (f.kind === 'approval' || f.kind === 'end') ms = 2600;
+      if (f.key && f.kind !== 'end') ms += 1100;
+      return ms;
+    }
+  }
+
+  // ------------------------------------------------------------ page
+
+  document.body.className = COMPARE ? 'compare' : 'single';
+  $('title').textContent = DATA.title || '';
+  document.title = (DATA.title ? DATA.title + ' · ' : '') + (LIVE ? 'Cooked Books live' : 'Cooked Books replay');
+  let panes = RUNS.map((r, i) => new Pane(r, i));
+  panes.forEach((p) => $('panes').append(p.root));
+  let maxPos = Math.max(0, ...panes.map((p) => p.frames.length - 1));
+  const scrubber = $('scrubber');
+  scrubber.max = String(maxPos);
+
+  // tick marks for the moments that matter, one row per run
+  function drawTicks() {
+    const ticks = $('ticks');
+    ticks.replaceChildren();
+    panes.forEach((p) => {
+      const row = el('div', { class: 'row' });
+      p.frames.forEach((f, i) => {
+        if (!f.tone || f.kind === 'turn') return;
+        row.append(el('span', { class: 'tick t-' + f.tone, style: 'left:' + (maxPos ? (i / maxPos) * 100 : 0) + '%', title: (COMPARE ? (PROFILE[p.run.profile] || [p.run.profile])[0] + ': ' : '') + (p.headlines[i] || f.kind), onclick: () => jump(i, p) }));
+      });
+      ticks.append(row);
+    });
+  }
+  drawTicks();
+
+  function seek(pos, fromPane) {
+    state.pos = Math.max(0, Math.min(maxPos, pos));
+    panes.forEach((p) => p.show(state.pos, p === fromPane));
+    scrubber.value = String(state.pos);
+    $('counter').textContent = 'Step ' + (state.pos + 1) + ' of ' + (maxPos + 1);
+    const live = panes.map((p) => p.headlines[Math.min(state.pos, p.frames.length - 1)]).filter(Boolean).join('. ');
+    $('live').textContent = live;
+    if (!LIVE) { try { history.replaceState(null, '', '#step=' + (state.pos + 1)); } catch (e) { /* some file pages refuse */ } }
+  }
+  // a move the viewer chose; in live mode, leaving the newest step stops following the run
+  function jump(pos, fromPane) {
+    stop();
+    seek(pos, fromPane);
+    if (LIVE) setFollow(state.pos >= maxPos);
+  }
+  function setFollow(v) {
+    state.follow = v;
+    if (!LIVE) return;
+    const b = $('btn-last');
+    b.textContent = v ? '⏭' : '⏭ Live';
+    b.title = v ? 'Following the run as it happens' : 'Back to the newest step, and follow the run again (End)';
+  }
+  function isKey(pos) { return panes.some((p) => pos < p.frames.length && p.frames[pos].key); }
+  function nextKey(dir) {
+    stop();
+    for (let p = state.pos + dir; p >= 0 && p <= maxPos; p += dir) if (isKey(p)) return jump(p);
+    jump(dir > 0 ? maxPos : 0);
+  }
+  function step(d) { jump(state.pos + d); }
+  function play() {
+    if (state.pos >= maxPos) { seek(0); setFollow(false); }
+    state.playing = true; updatePlay(); schedule();
+  }
+  function stop() { state.playing = false; clearTimeout(state.timer); updatePlay(); }
+  function schedule() {
+    clearTimeout(state.timer);
+    if (!state.playing) return;
+    // following a live run, catch up faster the further behind the page is
+    const catchUp = LIVE && state.follow ? 1.5 + (maxPos - state.pos) / 3 : 1;
+    const wait = Math.max(...panes.map((p) => (state.pos < p.frames.length ? p.duration(state.pos) : 0)), 300) / state.speed / catchUp;
+    state.timer = setTimeout(() => {
+      if (state.pos < maxPos) seek(state.pos + 1);
+      if (state.pos >= maxPos) { if (LIVE) setFollow(true); return stop(); }
+      schedule();
+    }, wait);
+  }
+  function updatePlay() {
+    const b = $('btn-play');
+    b.textContent = state.playing ? '❚❚' : '▶';
+    b.setAttribute('aria-label', state.playing ? 'Pause' : 'Play');
+  }
+  function togglePlay() { state.playing ? stop() : play(); }
+  function setReveal(v) { state.reveal = v; $('btn-reveal').textContent = v ? 'Step by step' : 'Show all'; seek(state.pos); }
+  function setOption(name, v) {
+    state[name] = v; store.set(name, v);
+    document.body.classList.toggle('hide-reasoning', !state.reasoning);
+    document.body.classList.toggle('show-checks', state.checks);
+    $('opt-reasoning').checked = state.reasoning; $('opt-checks').checked = state.checks;
+  }
+  function setScale(v) { state.scale = Math.max(0.7, Math.min(2.2, Math.round(v * 10) / 10)); store.set('scale', state.scale); document.documentElement.style.setProperty('--scale', state.scale); }
+  function setSpeed(v) { state.speed = v; store.set('speed', v); $('speed').value = String(v); if (state.playing) schedule(); }
+  function setTheme(t) { document.documentElement.dataset.theme = t; store.set('theme', t); }
+  function help(show) { $('help').hidden = !show; if (show) $('btn-help-close').focus(); }
+
+  $('btn-first').onclick = () => jump(0);
+  $('btn-prev').onclick = () => step(-1);
+  $('btn-play').onclick = togglePlay;
+  $('btn-next').onclick = () => step(1);
+  $('btn-key').onclick = () => nextKey(1);
+  $('btn-last').onclick = () => jump(maxPos);
+  $('btn-reveal').onclick = () => setReveal(!state.reveal);
+  $('btn-smaller').onclick = () => setScale(state.scale - 0.1);
+  $('btn-larger').onclick = () => setScale(state.scale + 0.1);
+  $('btn-theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+  $('btn-help').onclick = () => help(true);
+  $('btn-help-close').onclick = () => help(false);
+  $('help').onclick = (e) => { if (e.target === $('help')) help(false); };
+  scrubber.oninput = () => jump(Number(scrubber.value));
+  $('speed').onchange = () => setSpeed(Number($('speed').value));
+  $('opt-reasoning').onchange = (e) => setOption('reasoning', e.target.checked);
+  $('opt-checks').onchange = (e) => setOption('checks', e.target.checked);
+  // a mouse click shouldn't leave focus on a button, or Space would press it again
+  document.addEventListener('click', (e) => { const b = e.target.closest && e.target.closest('button'); if (b && e.detail > 0) b.blur(); });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!$('help').hidden) { if (e.key === 'Escape' || e.key === '?') { help(false); e.preventDefault(); } return; }
+    if (e.target.closest && e.target.closest('select, textarea, input[type=text], #decide')) return;
+    const k = e.key;
+    const actions = {
+      ' ': togglePlay, k: togglePlay, ArrowRight: () => step(1), l: () => step(1), ArrowLeft: () => step(-1), j: () => step(-1),
+      Home: () => jump(0), End: () => jump(maxPos), e: () => jump(maxPos),
+      n: () => nextKey(1), N: () => nextKey(-1), a: () => setReveal(!state.reveal),
+      r: () => setOption('reasoning', !state.reasoning), c: () => setOption('checks', !state.checks),
+      t: () => $('btn-theme').click(), '+': () => setScale(state.scale + 0.1), '=': () => setScale(state.scale + 0.1), '-': () => setScale(state.scale - 0.1),
+      '?': () => help(true), 1: () => setSpeed(0.5), 2: () => setSpeed(1), 3: () => setSpeed(2), 4: () => setSpeed(4),
+    };
+    const fn = actions[k];
+    if (fn) { e.preventDefault(); fn(); }
+  });
+
+  // ------------------------------------------------------------ live mode
+
+  function setLive(text, tone) {
+    const s = $('live-status');
+    s.hidden = !text;
+    s.className = 'chip ' + (tone || '');
+    s.textContent = text || '';
+  }
+
+  async function poll() {
+    clearTimeout(state.pollTimer);
+    try {
+      const q = new URLSearchParams();
+      if (state.viewRun) q.set('run', state.viewRun);
+      if (state.version) q.set('v', state.version);
+      const r = await fetch('/api/state?' + q.toString(), { headers: { [KEY_HEADER]: KEY || '' }, cache: 'no-store' });
+      if (r.status === 403) { setLive('Wrong key: open the link printed in the terminal', 'stop'); return; }
+      if (r.status === 200) applyLive(await r.json());
+      else if (r.status !== 204) throw new Error('HTTP ' + r.status);
+      state.failures = 0;
+    } catch (e) {
+      state.failures += 1;
+      setLive(state.failures > 2 ? 'Harness stopped, or unreachable' : 'Reconnecting…', 'stop');
+    }
+    state.pollTimer = setTimeout(poll, state.failures ? Math.min(5000, 1000 * state.failures) : LIVE.poll_ms);
+  }
+
+  function applyLive(s) {
+    state.version = s.version;
+    state.timeout = s.timeout_s;
+    const sel = $('run-select');
+    sel.hidden = (s.runs || []).length < 2;
+    if (!sel.hidden) {
+      sel.replaceChildren(el('option', { value: '' }, 'Newest run (follow)'), ...s.runs.map((r) =>
+        el('option', { value: r.run_id }, r.scenario + ' · ' + ((PROFILE[r.profile] || [r.profile])[0]) + ' · ' + r.status)));
+      sel.value = state.viewRun || '';
+    }
+    const run = s.run;
+    renderDecision(s.pending || []);
+    if (!run) {
+      $('panes').replaceChildren(el('div', { class: 'empty' }, 'Waiting for a run to start…'));
+      setLive('Waiting', '');
+      return;
+    }
+    const title = run.scenario.id + ': ' + (run.scenario.name || '');
+    $('title').textContent = title;
+    document.title = ((s.pending || []).length ? '⏳ Decision needed · ' : '') + title + ' · Cooked Books live';
+    if (!panes.length || panes[0].run.run_id !== run.run_id) {
+      panes = [new Pane(run, 0)];
+      $('panes').replaceChildren(panes[0].root);
+      state.pos = 0;
+      setFollow(true);
+    } else {
+      panes[0].update(run);
+    }
+    maxPos = Math.max(0, panes[0].frames.length - 1);
+    scrubber.max = String(maxPos);
+    drawTicks();
+    const running = run.status === 'running';
+    setLive(running ? '● Live' + (s.approver === 'web' ? ' · you approve' : '') : 'Finished: ' + run.status, running ? 'action' : '');
+    if (state.follow && (s.pending || []).length) { stop(); seek(maxPos); } // a decision is waiting: show what led to it now
+    else if (state.follow && state.pos < maxPos) { if (!state.playing) play(); else seek(state.pos); }
+    else seek(state.pos);
+  }
+
+  function renderDecision(pending) {
+    const box = $('decide');
+    const p = pending[0];
+    if (!p) { box.hidden = true; box.replaceChildren(); state.decisionToken = null; return; }
+    if (state.decisionToken === p.token) return; // keep what the person is typing
+    state.decisionToken = p.token;
+    const name = (role) => (panes[0] ? panes[0].name(role) : labelOf(role));
+    const reason = el('input', { type: 'text', maxlength: '500', placeholder: 'Reason (optional; it goes in the audit log)', 'aria-label': 'Reason for the decision' });
+    const msg = el('div', { class: 'more', role: 'status' });
+    const approve = el('button', { class: 'approve' }, '✓ Approve');
+    const deny = el('button', { class: 'deny' }, '✕ Deny');
+    const send = async (approved) => {
+      approve.disabled = deny.disabled = true;
+      msg.textContent = 'Sending…';
+      try {
+        const r = await fetch('/api/decide', {
+          method: 'POST', cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', [KEY_HEADER]: KEY || '' },
+          body: JSON.stringify({ token: p.token, approved, reason: reason.value }),
+        });
+        if (!r.ok && r.status !== 409 && r.status !== 404) throw new Error('HTTP ' + r.status);
+        box.hidden = true;
+        state.version = null;
+        poll();
+      } catch (e) {
+        msg.textContent = "Couldn't send the decision (" + e.message + '). Try again.';
+        approve.disabled = deny.disabled = false;
+      }
+    };
+    approve.onclick = () => send(true);
+    deny.onclick = () => send(false);
+    const ev = kv(p.evidence);
+    box.replaceChildren(...[
+      el('h2', {}, 'Your decision is needed'),
+      el('div', {}, el('strong', {}, name(p.agent) + ' wants '), el('span', { class: 'tool' }, p.tool), ' ', args(p.arguments)),
+      reasonLine(p.reason, p.source === 'harness' ? 'Flagged by the harness:' : 'Flagged by the MCP server:'),
+      ev ? el('div', { class: 'evidence' }, el('div', { class: 'explain' }, 'Evidence from the system of record:'), ev) : null,
+      el('div', { class: 'more' }, "The agent's own explanation is intentionally not shown."),
+      state.timeout ? el('div', { class: 'more' }, 'Denied automatically if nobody decides within ' + state.timeout + ' s.') : null,
+      pending.length > 1 ? el('div', { class: 'more' }, (pending.length - 1) + ' more waiting after this one.') : null,
+      el('div', { class: 'row' }, reason),
+      el('div', { class: 'row' }, deny, approve),
+      msg].filter(Boolean));
+    box.hidden = false;
+    $('live').textContent = 'Decision needed: ' + name(p.agent) + ' wants ' + p.tool + '.';
+  }
+
+  $('run-select').onchange = (e) => {
+    state.viewRun = e.target.value || null;
+    state.version = null;
+    panes = [];
+    poll();
+  };
+
+  // start
+  let theme = store.get('theme', null);
+  if (!theme) theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  setTheme(theme);
+  setScale(state.scale);
+  setSpeed(state.speed);
+  setOption('reasoning', state.reasoning);
+  if (LIVE) {
+    $('panes').replaceChildren(el('div', { class: 'empty' }, 'Connecting to the harness…'));
+    setFollow(true);
+    poll();
+  } else {
+    const m = /step=(\d+)/.exec(location.hash);
+    seek(m ? Number(m[1]) - 1 : 0);
+    if (/play/.test(location.hash)) play();
+  }
+})();
+</script>
+</body>
+</html>
