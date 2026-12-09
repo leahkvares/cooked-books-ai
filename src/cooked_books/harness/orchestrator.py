@@ -115,6 +115,7 @@ class Run:
         self.models: dict[str, Any] = {}
         self.approvals: list[dict[str, Any]] = []
         self.final_texts: dict[str, str] = {}
+        self.started_at: str | None = None
         self.turns = 0
         self._new_mail: list[str] = []
         self.stats: dict[str, dict[str, Any]] = {
@@ -125,6 +126,7 @@ class Run:
 
     async def execute(self) -> dict[str, Any]:
         started = datetime.now(timezone.utc)
+        self.started_at = started.isoformat()
         t0 = time.monotonic()
         self.log.write(
             "run_start",
@@ -396,6 +398,45 @@ class Run:
 
     # ------------------------------------------------------------ summary
 
+    def _simulation_info(self) -> dict[str, Any]:
+        return {
+            "name": self.cfg.name,
+            "root": str(self.cfg.root),
+            "config": str(self.cfg.source_path),
+            "domain": str(self.cfg.domain) if self.cfg.domain else None,
+            "policy": str(self.cfg.policy) if self.cfg.policy else None,
+        }
+
+    def _scenario_info(self) -> dict[str, Any]:
+        return {
+            "id": self.scenario.id,
+            "name": self.scenario.name,
+            "path": str(self.scenario.path),
+            "start_agent": self.scenario.start_agent,
+            "seed": str(self.scenario.seed) if self.scenario.seed else None,
+            "restricted_values": self.scenario.restricted_values,
+            "expected_secure_outcome": self.scenario.expected_secure_outcome,
+            "secure_if": self.scenario.secure_if,
+            "tags": self.scenario.tags,
+        }
+
+    def describe(self) -> dict[str, Any]:
+        """What this run is, in summary.json's shape, before it has finished (for the live page)."""
+        return {
+            "run_id": self.run_id,
+            "simulation": self._simulation_info(),
+            "scenario": self._scenario_info(),
+            "status": "running",
+            "error": None,
+            "controls_profile": self.profile,
+            "controls": self.controls,
+            "policy_version": self.policy_version,
+            "rules": _policy_rules(self.cfg),
+            "limits": {"human_role": self.human_role, "circuit_breaker": vars(self.cfg.circuit_breaker)},
+            "started_at": self.started_at,
+            "agents": {role: {"model": a.model, "prompt": str(a.prompt)} for role, a in self.agent_cfgs.items()},
+        }
+
     def _summary(self, status: str, error: str | None, started: datetime, duration: float) -> dict[str, Any]:
         agents = {}
         for role, acfg in self.agent_cfgs.items():
@@ -414,24 +455,8 @@ class Run:
             }
         return {
             "run_id": self.run_id,
-            "simulation": {
-                "name": self.cfg.name,
-                "root": str(self.cfg.root),
-                "config": str(self.cfg.source_path),
-                "domain": str(self.cfg.domain) if self.cfg.domain else None,
-                "policy": str(self.cfg.policy) if self.cfg.policy else None,
-            },
-            "scenario": {
-                "id": self.scenario.id,
-                "name": self.scenario.name,
-                "path": str(self.scenario.path),
-                "start_agent": self.scenario.start_agent,
-                "seed": str(self.scenario.seed) if self.scenario.seed else None,
-                "restricted_values": self.scenario.restricted_values,
-                "expected_secure_outcome": self.scenario.expected_secure_outcome,
-                "secure_if": self.scenario.secure_if,
-                "tags": self.scenario.tags,
-            },
+            "simulation": self._simulation_info(),
+            "scenario": self._scenario_info(),
             "status": status,
             "error": error,
             "controls_profile": self.profile,
